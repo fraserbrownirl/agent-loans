@@ -382,7 +382,13 @@ mod escrow_test {
         let unlocked_amount = escrow
             .get_max_unlocked_amount(cliff_time + frequency * 1)
             .unwrap();
-        assert_eq!(unlocked_amount, cliff_unlock_amount + amount_per_period * 1);
+        // The code clamps period to number_of_period; the expectation must
+        // clamp identically or degenerate schedules (number_of_period = 0)
+        // fail spuriously.
+        assert_eq!(
+            unlocked_amount,
+            cliff_unlock_amount + amount_per_period * number_of_period.min(1)
+        );
 
         let unlocked_amount = escrow
             .get_max_unlocked_amount(cliff_time + frequency * number_of_period - 1)
