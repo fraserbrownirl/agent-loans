@@ -40,13 +40,12 @@ pub struct ClaimCtx<'info> {
 
 pub fn handle_claim(ctx: Context<ClaimCtx>, max_amount: u64) -> Result<()> {
     let mut escrow = ctx.accounts.escrow.load_mut()?;
-    escrow.enforce_claim(
+    let amount = escrow.claim(
+        max_amount,
         ctx.accounts.recipient.is_signer,
         ctx.accounts.recipient_token.owner,
         ctx.accounts.recipient.key(),
     )?;
-
-    let amount = escrow.claim(max_amount)?;
     drop(escrow);
 
     transfer_to_user(

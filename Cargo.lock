@@ -2639,6 +2639,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mock-session-manager"
+version = "0.0.1"
+dependencies = [
+ "solana-program",
+]
+
+[[package]]
 name = "nix"
 version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

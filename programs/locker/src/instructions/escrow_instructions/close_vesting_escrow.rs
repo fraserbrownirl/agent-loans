@@ -60,10 +60,25 @@ pub fn handle_close_vesting_escrow<'c: 'info, 'info>(
     let escrow = ctx.accounts.escrow.load()?;
     // if escrow is not cancelled, we need to close escrow token account
     if escrow.cancelled_at == 0 {
-        require!(
-            escrow.is_claimed_full_amount()?,
-            LockerError::ClaimingIsNotFinished
-        );
+        if escrow.is_loan_enabled() {
+            // A loan lock closes only from a terminal state: never while an
+            // offer is live or a loan is Active, and only once the recipient
+            // has claimed everything a seizure left them.
+            let state = escrow.loan_state()?;
+            require!(
+                state == LoanState::Idle || state == LoanState::Defaulted,
+                LockerError::WrongLoanState
+            );
+            require!(
+                escrow.is_claimed_terminal_amount()?,
+                LockerError::ClaimingIsNotFinished
+            );
+        } else {
+            require!(
+                escrow.is_claimed_full_amount()?,
+                LockerError::ClaimingIsNotFinished
+            );
+        }
         let escrow_token =
             anchor_spl::associated_token::get_associated_token_address_with_program_id(
                 &ctx.accounts.escrow.key(),

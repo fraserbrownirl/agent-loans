@@ -1,0 +1,10 @@
+[package]
+name = "mock-session-manager"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+solana-program = "2.2.1"

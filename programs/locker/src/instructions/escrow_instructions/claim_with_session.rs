@@ -70,7 +70,14 @@ pub fn handle_claim_with_session<'c: 'info, 'info>(
         escrow.recipient == user_pubkey,
         LockerError::NotPermitToDoThisAction
     );
-    let amount = escrow.claim(max_amount)?;
+    // A valid session authenticates the recipient, so it stands in for the
+    // recipient signature; the loan-state gate still applies.
+    let amount = escrow.claim(
+        max_amount,
+        true,
+        ctx.accounts.recipient_token.owner,
+        user_pubkey,
+    )?;
     drop(escrow);
 
     let mut remaining_accounts = ctx.remaining_accounts;

@@ -34,3 +34,9 @@ test = "npx ts-mocha -p ./tsconfig.json -t 1000000 'tests/test_*.ts' 'tests/test
 [[test.genesis]]
 address = "EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS"
 program = "artifacts/transfer_hook_counter.so"
+
+# Mock fogo session manager at the real session-manager address, so tests can
+# create session accounts (owner check is what makes is_session return true).
+[[test.genesis]]
+address = "SesswvJ7puvAgpyqp7N8HnjNnvpnS8447tKNF3sPgbC"
+program = "artifacts/mock_session_manager.so"

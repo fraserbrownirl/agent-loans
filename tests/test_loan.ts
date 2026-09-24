@@ -17,7 +17,7 @@ import {
 import { sha256 } from "js-sha256";
 import { assert } from "chai";
 import { createAndFundWallet, sleep } from "./common";
-import { createLockerProgram } from "./locker_utils";
+import { closeVestingEscrow, createLockerProgram } from "./locker_utils";
 import {
   sendAndConfirmTransaction,
   SystemProgram,
@@ -610,6 +610,54 @@ describe("loan", () => {
     const state = await program.account.vestingEscrow.fetch(lock.escrow);
     assert.equal(state.loanState, 3);
     assert.equal(state.seizedAmount.toString(), total.toString());
+  });
+
+  it("refuses to close while active and closes a defaulted lock once seized", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 7);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    await publishDefault(lock.escrow, { floorCliffSecs: new BN(4) });
+    await fill(lock.escrow, 1);
+
+    // The creator token account must exist before close is attempted, or
+    // account validation fails before the state gate runs.
+    await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      payer.publicKey
+    );
+
+    // Active: the close path is gated by loan state.
+    try {
+      await closeVestingEscrow({
+        isAssertion: false,
+        escrow: lock.escrow,
+        creator: payer,
+      });
+      assert.fail("active loan must not close");
+    } catch (err) {
+      assert.include(String(err), "WrongLoanState");
+    }
+
+    await sleep(5_500);
+    const lenderToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      lender.publicKey
+    );
+    await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 3);
+    assert.equal(state.seizedAmount.toString(), total.toString());
+
+    // Defaulted with everything seized: claimed == total - seized == 0, so
+    // the lock is terminal and closes.
+    await closeVestingEscrow({
+      isAssertion: true,
+      escrow: lock.escrow,
+      creator: payer,
+    });
   });
 
   it("settles a partial repayment then seizes the exact proportional remainder", async () => {

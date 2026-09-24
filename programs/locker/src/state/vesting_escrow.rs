@@ -288,7 +288,10 @@ impl VestingEscrow {
         Ok(())
     }
 
-    pub fn claim(&mut self, max_amount: u64) -> Result<u64> {
+    /// Every claim entry point funnels through here so the loan-state gate
+    /// and destination-owner check cannot be skipped by a parallel handler.
+    pub fn claim(&mut self, max_amount: u64, recipient_is_signer: bool, destination_owner: Pubkey, recipient: Pubkey) -> Result<u64> {
+        self.enforce_claim(recipient_is_signer, destination_owner, recipient)?;
         let current_ts = Clock::get()?.unix_timestamp as u64;
         let claimable_amount = self.get_claimable_amount(current_ts)?;
 
@@ -330,6 +333,14 @@ impl VestingEscrow {
         } else {
             0x0
         }
+    }
+
+    /// Terminal condition for closing a loan lock: the recipient has claimed
+    /// everything a seizure leaves them, i.e. claimed == total - seized.
+    /// With no seizure this reduces to the upstream full-claim condition.
+    pub fn is_claimed_terminal_amount(&self) -> Result<bool> {
+        let terminal = self.total_locked()?.safe_sub(self.seized_amount)?;
+        Ok(self.total_claimed_amount == terminal)
     }
 
     pub fn is_claimed_full_amount(&self) -> Result<bool> {
@@ -450,5 +461,48 @@ mod escrow_test {
         escrow.repaid = 8_250_000;
         assert!(!escrow.is_behind_floor(day_30).unwrap());
         assert!(!escrow.is_behind_floor(5 * 24 * 60 * 60).unwrap());
+    }
+
+    #[test]
+    fn claim_gate_allows_only_idle_and_defaulted_for_loan_locks() {
+        let recipient = Pubkey::new_unique();
+        for state in [
+            LoanState::Unfunded,
+            LoanState::Idle,
+            LoanState::Offered,
+            LoanState::Active,
+            LoanState::Defaulted,
+        ] {
+            let mut escrow = VestingEscrow::default();
+            escrow.loan_enabled = 1;
+            escrow.loan_state = state as u8;
+            let ok = escrow.enforce_claim(true, recipient, recipient).is_ok();
+            assert_eq!(
+                ok,
+                matches!(state, LoanState::Idle | LoanState::Defaulted),
+                "state {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn claim_gate_for_loan_locks_checks_destination_not_signature() {
+        let recipient = Pubkey::new_unique();
+        let other = Pubkey::new_unique();
+        let mut escrow = VestingEscrow::default();
+        escrow.loan_enabled = 1;
+        escrow.loan_state = LoanState::Idle as u8;
+        // destination must be owned by the recipient
+        assert!(escrow.enforce_claim(true, other, recipient).is_err());
+        // a loan lock claim is permissionless: no recipient signature needed
+        assert!(escrow.enforce_claim(false, recipient, recipient).is_ok());
+    }
+
+    #[test]
+    fn claim_gate_requires_recipient_signature_for_non_loan_locks() {
+        let recipient = Pubkey::new_unique();
+        let escrow = VestingEscrow::default(); // loan_enabled == 0
+        assert!(escrow.enforce_claim(false, recipient, recipient).is_err());
+        assert!(escrow.enforce_claim(true, recipient, recipient).is_ok());
     }
 }

@@ -1,20 +1,28 @@
-# Fogo Locker
+# Locker (fork of fogo-locker with one SOL loan per vesting lock)
 
-PROGRAM_ID_localnet := 76Hqr9nixY17jLcLekWAnmnAQLdSYS9DuU3XErVfETi3
-PROGRAM_ID_testnet  := LockvXm2nWht6EvHf44AmCuS3eMKRiWTuks2x27XRRo
-PROGRAM_ID_staging  := 76Hqr9nixY17jLcLekWAnmnAQLdSYS9DuU3XErVfETi3
-PROGRAM_ID_mainnet  := LockvXm2nWht6EvHf44AmCuS3eMKRiWTuks2x27XRRo
+# One program id for every cluster; the keypair is committed at
+# keys/locker-keypair.json.
+PROGRAM_ID_localnet := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
+PROGRAM_ID_devnet   := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
+PROGRAM_ID_testnet  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
+PROGRAM_ID_staging  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
+PROGRAM_ID_mainnet  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 
 PROGRAM_SO := target/deploy/locker.so
-SOLANA_VERSION := 2.3.13
+SOLANA_VERSION := 2.1.21
 DOCKER_IMAGE := solanafoundation/solana-verifiable-build:$(SOLANA_VERSION)
 
-CLUSTER ?= testnet
+# TODO: set once this fork is published; solana-verify verify-from-repo needs
+# a public remote.
+REPO_URL := https://github.com/REPLACE-WHEN-PUBLISHED/agent_loans
+
+CLUSTER ?= devnet
 RPC_localnet := http://localhost:8899
+RPC_devnet   := https://api.devnet.solana.com
 RPC_testnet  := https://testnet.fogo.io
 RPC_mainnet  := https://mainnet.fogo.io
 
-KEYPAIR_DIR := .keys
+PROGRAM_KEYPAIR := keys/locker-keypair.json
 PROGRAM_ID  := $(PROGRAM_ID_$(CLUSTER))
 
 .DEFAULT_GOAL := help
@@ -26,6 +34,8 @@ build: ## Build on-chain program (CLUSTER=localnet|testnet|mainnet)
 
 build/localnet: ## Build for localnet
 	anchor build -p locker --no-idl -- --features localnet
+	cargo build-sbf --manifest-path programs/mock-session-manager/Cargo.toml
+	@cp target/deploy/mock_session_manager.so artifacts/
 
 build/testnet: ## Build for testnet
 	anchor build -p locker
@@ -41,10 +51,10 @@ build/verifiable: ## Build verifiable binary in Docker
 # Test
 
 test: build/localnet ## Run all tests
-	anchor test --skip-build
+	NO_DNA=1 anchor test --skip-build -- --features localnet
 
 test/unit: ## Run unit tests only
-	cargo test --lib -p locker
+	cargo test --features localnet
 
 # Code Quality
 
@@ -67,14 +77,14 @@ ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mDeploy to MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif
 	$(MAKE) build/verifiable
-	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(KEYPAIR_DIR)/$(PROGRAM_ID).json
+	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR)
 
 upgrade: _check-cluster _check-program-keypair ## Upgrade program (CLUSTER=localnet|testnet|mainnet)
 ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mUpgrade on MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif
 	$(MAKE) build/verifiable
-	anchor upgrade -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(KEYPAIR_DIR)/$(PROGRAM_ID).json $(PROGRAM_SO)
+	anchor upgrade -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR) $(PROGRAM_SO)
 
 # Verify
 
@@ -87,7 +97,7 @@ verify: _check-cluster ## Verify on-chain program matches repo
 		--program-id $(PROGRAM_ID) \
 		--library-name locker \
 		--base-image $(DOCKER_IMAGE) \
-		https://github.com/Tempest-Finance/fogo-locker
+		$(REPO_URL)
 
 # Utilities
 
@@ -108,4 +118,4 @@ _check-cluster:
 	@test -n "$(RPC_$(CLUSTER))" || (echo "Error: Invalid CLUSTER '$(CLUSTER)'" && exit 1)
 
 _check-program-keypair:
-	@test -f $(KEYPAIR_DIR)/$(PROGRAM_ID).json || (echo "Error: Program keypair not found at $(KEYPAIR_DIR)/$(PROGRAM_ID).json" && exit 1)
+	@test -f $(PROGRAM_KEYPAIR) || (echo "Error: Program keypair not found at $(PROGRAM_KEYPAIR)" && exit 1)
