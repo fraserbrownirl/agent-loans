@@ -264,6 +264,32 @@ pub fn validate_mint(
     Ok(())
 }
 
+/// The loan currency is pinned per build: canonical USDC on mainnet, the
+/// devnet test mint otherwise. Localnet accepts any classic-SPL mint so
+/// tests can create their own.
+#[cfg(feature = "mainnet")]
+pub const PINNED_LOAN_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+#[cfg(all(not(feature = "mainnet"), not(feature = "localnet")))]
+pub const PINNED_LOAN_MINT: Pubkey = pubkey!("9JWEV1Ts1BpZx1jwvqxGyk5fQEhv9qWqh98HPG3KGbee");
+
+/// Validates the loan currency mint. The loan token program is typed
+/// `Program<Token>` at the account layer, so the mint is always classic
+/// SPL; pinned builds additionally pin the address.
+pub fn validate_loan_currency(loan_mint: &InterfaceAccount<Mint>) -> Result<()> {
+    #[cfg(not(feature = "localnet"))]
+    require_keys_eq!(
+        loan_mint.key(),
+        PINNED_LOAN_MINT,
+        LockerError::InvalidLoanMint
+    );
+    #[cfg(feature = "localnet")]
+    require!(
+        loan_mint.freeze_authority.is_none(),
+        LockerError::UnsupportedMintExtension
+    );
+    Ok(())
+}
+
 /// Loan locks reject extensions that can move or freeze collateral out of band.
 pub fn validate_loan_mint(token_mint: &InterfaceAccount<Mint>) -> Result<()> {
     if token_mint.freeze_authority.is_some() {

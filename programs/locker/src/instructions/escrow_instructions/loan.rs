@@ -1,8 +1,9 @@
 use anchor_lang::solana_program::hash::hashv;
-use anchor_lang::system_program::{self, Transfer};
 use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token::Token;
 use anchor_spl::token_interface::{
-    transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked,
+    close_account, transfer_checked, CloseAccount, Mint, TokenAccount, TokenInterface,
+    TransferChecked,
 };
 
 use crate::safe_math::SafeMath;
@@ -101,6 +102,22 @@ pub struct OpenLockCtx<'info> {
     /// CHECK: recorded as the recipient. Does not sign.
     pub recipient: UncheckedAccount<'info>,
 
+    /// Loan currency mint (USDC). Pinned per build; always classic SPL.
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    /// Repayments accumulate here; settle pays the lender from it. A plain
+    /// token transfer to this address is a repayment — no instruction needed.
+    #[account(
+        init,
+        payer = payer,
+        associated_token::mint = loan_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = loan_token_program
+    )]
+    pub escrow_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+
     pub token_program: Interface<'info, TokenInterface>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
@@ -108,6 +125,7 @@ pub struct OpenLockCtx<'info> {
 
 pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Result<()> {
     crate::util::validate_loan_mint(&ctx.accounts.token_mint)?;
+    crate::util::validate_loan_currency(&ctx.accounts.loan_mint)?;
 
     let schedule = CreateVestingEscrowParameters {
         vesting_start_time: params.vesting_start_time,
@@ -163,6 +181,7 @@ pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Re
     escrow.min_term_secs = params.min_term_secs;
     escrow.max_fee_bps = params.max_fee_bps;
     escrow.min_floor_cliff_secs = params.min_floor_cliff_secs;
+    escrow.loan_mint = ctx.accounts.loan_mint.key();
     Ok(())
 }
 
@@ -212,10 +231,10 @@ pub fn handle_confirm_lock(ctx: Context<ConfirmLockCtx>) -> Result<()> {
         let bump_seed = [bump];
         let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
         token_transfer(
-            &ctx.accounts.token_program,
-            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_program.to_account_info(),
+            &ctx.accounts.escrow_token.to_account_info(),
             &ctx.accounts.token_mint,
-            &ctx.accounts.recipient_token,
+            &ctx.accounts.recipient_token.to_account_info(),
             &ctx.accounts.escrow,
             excess,
             &seeds,
@@ -229,7 +248,7 @@ pub fn handle_confirm_lock(ctx: Context<ConfirmLockCtx>) -> Result<()> {
 
 #[derive(Accounts)]
 pub struct CancelUnfundedCtx<'info> {
-    #[account(mut, has_one = recipient, has_one = token_mint, close = recipient)]
+    #[account(mut, has_one = recipient, has_one = token_mint, has_one = loan_mint, close = recipient)]
     pub escrow: AccountLoader<'info, VestingEscrow>,
 
     pub token_mint: Box<InterfaceAccount<'info, Mint>>,
@@ -254,6 +273,21 @@ pub struct CancelUnfundedCtx<'info> {
     )]
     pub recipient_token: Box<InterfaceAccount<'info, TokenAccount>>,
 
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    /// Closed here so its rent is not stranded with the escrow. Must be
+    /// empty; an unfunded lock can still hold stray loan tokens, which sweep
+    /// recovers first.
+    #[account(
+        mut,
+        associated_token::mint = loan_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = loan_token_program
+    )]
+    pub escrow_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+
     pub token_program: Interface<'info, TokenInterface>,
 }
 
@@ -262,6 +296,10 @@ pub fn handle_cancel_unfunded(ctx: Context<CancelUnfundedCtx>) -> Result<()> {
     require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
     escrow.require_loan_state(LoanState::Unfunded)?;
     let amount = ctx.accounts.escrow_token.amount;
+    require!(
+        ctx.accounts.escrow_loan_token.amount == 0,
+        LockerError::EscrowLoanTokenNotEmpty
+    );
     let bump = escrow.escrow_bump;
     let base = escrow.base;
     drop(escrow);
@@ -270,15 +308,27 @@ pub fn handle_cancel_unfunded(ctx: Context<CancelUnfundedCtx>) -> Result<()> {
         let bump_seed = [bump];
         let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
         token_transfer(
-            &ctx.accounts.token_program,
-            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_program.to_account_info(),
+            &ctx.accounts.escrow_token.to_account_info(),
             &ctx.accounts.token_mint,
-            &ctx.accounts.recipient_token,
+            &ctx.accounts.recipient_token.to_account_info(),
             &ctx.accounts.escrow,
             amount,
             &seeds,
         )?;
     }
+
+    let bump_seed = [bump];
+    let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+    close_account(CpiContext::new_with_signer(
+        ctx.accounts.loan_token_program.to_account_info(),
+        CloseAccount {
+            account: ctx.accounts.escrow_loan_token.to_account_info(),
+            destination: ctx.accounts.recipient.to_account_info(),
+            authority: ctx.accounts.escrow.to_account_info(),
+        },
+        &[&seeds],
+    ))?;
     Ok(())
 }
 
@@ -410,16 +460,39 @@ pub fn handle_withdraw_offer(ctx: Context<WithdrawOfferCtx>) -> Result<()> {
 #[event_cpi]
 #[derive(Accounts)]
 pub struct FillCtx<'info> {
-    #[account(mut, has_one = recipient)]
+    #[account(mut, has_one = recipient, has_one = loan_mint)]
     pub escrow: AccountLoader<'info, VestingEscrow>,
 
     #[account(mut)]
     pub lender: Signer<'info>,
 
-    /// CHECK: receives principal and any stray lamports.
+    /// CHECK: receives principal.
     #[account(mut)]
     pub recipient: UncheckedAccount<'info>,
 
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        token::mint = loan_mint,
+        token::authority = lender,
+        token::token_program = loan_token_program
+    )]
+    pub lender_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// Created on first fill so an agent never needs to hold the loan mint
+    /// before raising.
+    #[account(
+        init_if_needed,
+        payer = lender,
+        associated_token::mint = loan_mint,
+        associated_token::authority = recipient,
+        associated_token::token_program = loan_token_program
+    )]
+    pub recipient_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 
@@ -439,22 +512,19 @@ pub fn handle_fill(ctx: Context<FillCtx>, expected_nonce: u64) -> Result<()> {
     escrow.loan_state = LoanState::Active as u8;
     drop(escrow);
 
-    system_program::transfer(
+    transfer_checked(
         CpiContext::new(
-            ctx.accounts.system_program.to_account_info(),
-            Transfer {
-                from: ctx.accounts.lender.to_account_info(),
-                to: ctx.accounts.recipient.to_account_info(),
+            ctx.accounts.loan_token_program.to_account_info(),
+            TransferChecked {
+                from: ctx.accounts.lender_loan_token.to_account_info(),
+                mint: ctx.accounts.loan_mint.to_account_info(),
+                to: ctx.accounts.recipient_loan_token.to_account_info(),
+                authority: ctx.accounts.lender.to_account_info(),
             },
         ),
         principal,
+        ctx.accounts.loan_mint.decimals,
     )?;
-
-    // Direct lamport moves come after every CPI: the runtime's balanced-
-    // instruction check fails when a CPI sees the latest balance of an
-    // account whose lamports were mutated while a counterpart account was
-    // not passed along (solana-labs/solana#9711).
-    sweep_spendable(&ctx.accounts.escrow, &ctx.accounts.recipient.to_account_info())?;
 
     emit_cpi!(EventFilled {
         escrow: ctx.accounts.escrow.key(),
@@ -469,24 +539,63 @@ pub fn handle_fill(ctx: Context<FillCtx>, expected_nonce: u64) -> Result<()> {
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SettleCtx<'info> {
-    #[account(mut, has_one = recipient)]
+    #[account(mut, has_one = recipient, has_one = loan_mint)]
     pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    /// Pays for the payout ATAs if either was closed since fill.
+    #[account(mut)]
+    pub payer: Signer<'info>,
 
     /// CHECK: recorded lender. Receives the repayment.
     #[account(mut, constraint = lender.key() == escrow.load()?.lender @ LockerError::NotLender)]
     pub lender: UncheckedAccount<'info>,
 
-    /// CHECK: receives surplus lamports.
+    /// CHECK: receives surplus repayments.
     #[account(mut)]
     pub recipient: UncheckedAccount<'info>,
+
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = loan_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = loan_token_program
+    )]
+    pub escrow_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed,
+        payer = payer,
+        associated_token::mint = loan_mint,
+        associated_token::authority = lender,
+        associated_token::token_program = loan_token_program
+    )]
+    pub lender_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed,
+        payer = payer,
+        associated_token::mint = loan_mint,
+        associated_token::authority = recipient,
+        associated_token::token_program = loan_token_program
+    )]
+    pub recipient_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
 }
 
 pub fn handle_settle(ctx: Context<SettleCtx>) -> Result<()> {
-    let settled = settle_read(&ctx.accounts.escrow)?;
+    let settled = settle_read(&ctx.accounts.escrow, &ctx.accounts.escrow_loan_token)?;
     settle_pay(
         &ctx.accounts.escrow,
-        &ctx.accounts.lender.to_account_info(),
-        &ctx.accounts.recipient.to_account_info(),
+        &ctx.accounts.loan_token_program,
+        &ctx.accounts.loan_mint,
+        &ctx.accounts.escrow_loan_token,
+        &ctx.accounts.lender_loan_token,
+        &ctx.accounts.recipient_loan_token,
         settled.paid,
         settled.surplus,
     )?;
@@ -507,12 +616,39 @@ pub fn handle_settle(ctx: Context<SettleCtx>) -> Result<()> {
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SweepCtx<'info> {
-    #[account(mut, has_one = recipient)]
+    #[account(mut, has_one = recipient, has_one = loan_mint)]
     pub escrow: AccountLoader<'info, VestingEscrow>,
 
-    /// CHECK: receives spendable lamports while the loan is not active.
+    /// Pays for the recipient's loan ATA if it does not exist yet.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    /// CHECK: receives stray lamports and loan tokens while not active.
     #[account(mut)]
     pub recipient: UncheckedAccount<'info>,
+
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = loan_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = loan_token_program
+    )]
+    pub escrow_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed,
+        payer = payer,
+        associated_token::mint = loan_mint,
+        associated_token::authority = recipient,
+        associated_token::token_program = loan_token_program
+    )]
+    pub recipient_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
 }
 
 pub fn handle_sweep(ctx: Context<SweepCtx>) -> Result<()> {
@@ -522,11 +658,31 @@ pub fn handle_sweep(ctx: Context<SweepCtx>) -> Result<()> {
         escrow.loan_state()? != LoanState::Active,
         LockerError::WrongLoanState
     );
+    let bump = escrow.escrow_bump;
+    let base = escrow.base;
     drop(escrow);
+
+    // Token CPI first; the direct lamport move comes last (see the note in
+    // sweep_spendable).
+    let loan_amount = ctx.accounts.escrow_loan_token.amount;
+    if loan_amount > 0 {
+        let bump_seed = [bump];
+        let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+        token_transfer(
+            &ctx.accounts.loan_token_program.to_account_info(),
+            &ctx.accounts.escrow_loan_token.to_account_info(),
+            &ctx.accounts.loan_mint,
+            &ctx.accounts.recipient_loan_token.to_account_info(),
+            &ctx.accounts.escrow,
+            loan_amount,
+            &seeds,
+        )?;
+    }
     let amount = sweep_spendable(&ctx.accounts.escrow, &ctx.accounts.recipient.to_account_info())?;
     emit_cpi!(EventSwept {
         escrow: ctx.accounts.escrow.key(),
         amount,
+        loan_amount,
     });
     Ok(())
 }
@@ -534,7 +690,7 @@ pub fn handle_sweep(ctx: Context<SweepCtx>) -> Result<()> {
 #[event_cpi]
 #[derive(Accounts)]
 pub struct ClaimDefaultCtx<'info> {
-    #[account(mut, has_one = token_mint, has_one = recipient)]
+    #[account(mut, has_one = token_mint, has_one = recipient, has_one = loan_mint)]
     pub escrow: AccountLoader<'info, VestingEscrow>,
 
     pub token_mint: Box<InterfaceAccount<'info, Mint>>,
@@ -562,13 +718,43 @@ pub struct ClaimDefaultCtx<'info> {
     #[account(mut)]
     pub recipient: UncheckedAccount<'info>,
 
+    pub loan_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = loan_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = loan_token_program
+    )]
+    pub escrow_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed,
+        payer = lender,
+        associated_token::mint = loan_mint,
+        associated_token::authority = lender,
+        associated_token::token_program = loan_token_program
+    )]
+    pub lender_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed,
+        payer = lender,
+        associated_token::mint = loan_mint,
+        associated_token::authority = recipient,
+        associated_token::token_program = loan_token_program
+    )]
+    pub recipient_loan_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub loan_token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+
     pub token_program: Interface<'info, TokenInterface>,
 }
 
 pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
-    // Settle is split so the seizure CPI runs before any direct lamport
-    // move; see the note in handle_fill.
-    let settled = settle_read(&ctx.accounts.escrow)?;
+    let settled = settle_read(&ctx.accounts.escrow, &ctx.accounts.escrow_loan_token)?;
 
     let mut escrow = ctx.accounts.escrow.load_mut()?;
     let now = Clock::get()?.unix_timestamp;
@@ -589,10 +775,10 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
         let bump_seed = [bump];
         let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
         token_transfer(
-            &ctx.accounts.token_program,
-            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_program.to_account_info(),
+            &ctx.accounts.escrow_token.to_account_info(),
             &ctx.accounts.token_mint,
-            &ctx.accounts.lender_token,
+            &ctx.accounts.lender_token.to_account_info(),
             &ctx.accounts.escrow,
             seizure,
             &seeds,
@@ -601,8 +787,11 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
 
     settle_pay(
         &ctx.accounts.escrow,
-        &ctx.accounts.lender.to_account_info(),
-        &ctx.accounts.recipient.to_account_info(),
+        &ctx.accounts.loan_token_program,
+        &ctx.accounts.loan_mint,
+        &ctx.accounts.escrow_loan_token,
+        &ctx.accounts.lender_loan_token,
+        &ctx.accounts.recipient_loan_token,
         settled.paid,
         settled.surplus,
     )?;
@@ -631,13 +820,13 @@ struct SettleOutcome {
     offer_nonce: u64,
 }
 
-/// Credits lamports held by the escrow to `repaid` without moving them.
-/// Lamports move in `settle_pay`, which callers run after any CPIs in the
-/// instruction (see the note in handle_fill).
-fn settle_read(escrow_loader: &AccountLoader<'_, VestingEscrow>) -> Result<SettleOutcome> {
-    let rent = Rent::get()?.minimum_balance(escrow_loader.to_account_info().data_len());
-    let balance = escrow_loader.to_account_info().lamports();
-    let spendable = balance.saturating_sub(rent);
+/// Credits loan tokens held by the escrow's loan ATA to `repaid` without
+/// moving them. Tokens move in `settle_pay`.
+fn settle_read(
+    escrow_loader: &AccountLoader<'_, VestingEscrow>,
+    escrow_loan_token: &InterfaceAccount<'_, TokenAccount>,
+) -> Result<SettleOutcome> {
+    let spendable = escrow_loan_token.amount;
 
     let mut escrow = escrow_loader.load_mut()?;
     require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
@@ -662,18 +851,57 @@ fn settle_read(escrow_loader: &AccountLoader<'_, VestingEscrow>) -> Result<Settl
     })
 }
 
+/// Pays the settled amounts from the escrow's loan ATA: `paid` to the
+/// lender, `surplus` (overpayment) back to the recipient.
 fn settle_pay<'info>(
     escrow_loader: &AccountLoader<'info, VestingEscrow>,
-    lender: &AccountInfo<'info>,
-    recipient: &AccountInfo<'info>,
+    loan_token_program: &Program<'info, Token>,
+    loan_mint: &InterfaceAccount<'info, Mint>,
+    escrow_loan_token: &InterfaceAccount<'info, TokenAccount>,
+    lender_loan_token: &InterfaceAccount<'info, TokenAccount>,
+    recipient_loan_token: &InterfaceAccount<'info, TokenAccount>,
     paid: u64,
     surplus: u64,
 ) -> Result<()> {
-    move_lamports(&escrow_loader.to_account_info(), lender, paid)?;
-    move_lamports(&escrow_loader.to_account_info(), recipient, surplus)?;
+    if paid == 0 && surplus == 0 {
+        return Ok(());
+    }
+    let escrow = escrow_loader.load()?;
+    let bump = escrow.escrow_bump;
+    let base = escrow.base;
+    drop(escrow);
+    let bump_seed = [bump];
+    let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+    if paid > 0 {
+        token_transfer(
+            &loan_token_program.to_account_info(),
+            &escrow_loan_token.to_account_info(),
+            loan_mint,
+            &lender_loan_token.to_account_info(),
+            escrow_loader,
+            paid,
+            &seeds,
+        )?;
+    }
+    if surplus > 0 {
+        token_transfer(
+            &loan_token_program.to_account_info(),
+            &escrow_loan_token.to_account_info(),
+            loan_mint,
+            &recipient_loan_token.to_account_info(),
+            escrow_loader,
+            surplus,
+            &seeds,
+        )?;
+    }
     Ok(())
 }
 
+/// Moves stray lamports out of the escrow. Direct lamport moves come after
+/// every CPI in the instruction: the runtime's balanced-instruction check
+/// fails when a CPI sees the latest balance of an account whose lamports
+/// were mutated while a counterpart account was not passed along
+/// (solana-labs/solana#9711).
 fn sweep_spendable<'info>(
     escrow_loader: &AccountLoader<'info, VestingEscrow>,
     recipient: &AccountInfo<'info>,
@@ -705,10 +933,10 @@ fn move_lamports<'info>(
 }
 
 fn token_transfer<'info>(
-    token_program: &Interface<'info, TokenInterface>,
-    from: &InterfaceAccount<'info, TokenAccount>,
+    token_program: &AccountInfo<'info>,
+    from: &AccountInfo<'info>,
     mint: &InterfaceAccount<'info, Mint>,
-    to: &InterfaceAccount<'info, TokenAccount>,
+    to: &AccountInfo<'info>,
     authority: &AccountLoader<'info, VestingEscrow>,
     amount: u64,
     seeds: &[&[u8]; 3],
@@ -717,11 +945,11 @@ fn token_transfer<'info>(
     let signer: [&[u8]; 3] = [seeds[0], seeds[1], &bump];
     transfer_checked(
         CpiContext::new_with_signer(
-            token_program.to_account_info(),
+            token_program.clone(),
             TransferChecked {
-                from: from.to_account_info(),
+                from: from.clone(),
                 mint: mint.to_account_info(),
-                to: to.to_account_info(),
+                to: to.clone(),
                 authority: authority.to_account_info(),
             },
             &[&signer],

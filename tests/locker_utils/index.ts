@@ -965,6 +965,14 @@ export async function closeVestingEscrow(params: CloseVestingEscrowParams) {
     ASSOCIATED_TOKEN_PROGRAM_ID
   );
 
+  // Loan locks own a loan-token ATA that closes with the escrow; upstream
+  // escrows never had one, so the accounts stay null for them.
+  const loanEnabled = (escrowState as any).loanEnabled === 1;
+  const loanMint = loanEnabled ? (escrowState as any).loanMint : null;
+  const escrowLoanToken = loanEnabled
+    ? getAssociatedTokenAddressSync(loanMint, escrow, true, TOKEN_PROGRAM_ID)
+    : null;
+
   let remainingAccountsInfo = null;
   let remainingAccounts: AccountMeta[] = [];
   if (escrowState.tokenProgramFlag == 1) {
@@ -997,6 +1005,9 @@ export async function closeVestingEscrow(params: CloseVestingEscrowParams) {
       tokenMint: escrowState.tokenMint,
       tokenProgram,
       creator: creator.publicKey,
+      loanMint,
+      escrowLoanToken,
+      loanTokenProgram: loanEnabled ? TOKEN_PROGRAM_ID : null,
     })
     .signers([creator])
     .remainingAccounts(remainingAccounts)

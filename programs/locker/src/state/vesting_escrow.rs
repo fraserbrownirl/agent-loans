@@ -102,13 +102,13 @@ pub struct VestingEscrow {
     pub offer_authority: Pubkey,
     /// Recorded at fill.
     pub lender: Pubkey,
-    /// Lamports the lender pays the agent.
+    /// Loan-mint base units the lender pays the agent (USDC, 6 decimals).
     pub principal: u64,
-    /// Lamports owed in total.
+    /// Loan-mint base units owed in total.
     pub repay_amount: u64,
     /// Seconds after funding before the floor applies.
     pub floor_cliff_secs: u64,
-    /// Lamports credited so far.
+    /// Loan-mint base units credited so far.
     pub repaid: u64,
     /// Tokens taken by a lender on default.
     pub seized_amount: u64,
@@ -128,10 +128,14 @@ pub struct VestingEscrow {
     pub min_term_secs: u64,
     pub max_fee_bps: u64,
     pub min_floor_cliff_secs: u64,
+    /// Loan currency mint, fixed at open_lock and pinned per build
+    /// (canonical USDC on mainnet). Repayments accumulate in the escrow's
+    /// associated token account for this mint.
+    pub loan_mint: Pubkey,
 }
 
-// 200 bytes of upstream fields through cancelled_at, plus 176 bytes of loan fields.
-const_assert_eq!(VestingEscrow::INIT_SPACE, 376);
+// 200 bytes of upstream fields through cancelled_at, plus 208 bytes of loan fields.
+const_assert_eq!(VestingEscrow::INIT_SPACE, 408);
 
 impl VestingEscrow {
     pub fn init(

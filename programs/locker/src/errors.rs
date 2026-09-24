@@ -116,4 +116,10 @@ pub enum LockerError {
 
     #[msg("This escrow is not a loan lock")]
     LoanNotEnabled,
+
+    #[msg("Loan mint is not the pinned loan currency")]
+    InvalidLoanMint,
+
+    #[msg("Escrow loan token account is not empty; sweep it first")]
+    EscrowLoanTokenNotEmpty,
 }

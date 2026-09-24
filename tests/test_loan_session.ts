@@ -4,6 +4,8 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotent,
   createInitializeMint2Instruction,
+  createMint,
+  createTransferCheckedInstruction,
   getAccount,
   getAssociatedTokenAddressSync,
   mintTo,
@@ -112,6 +114,10 @@ describe("loan + session claims", () => {
   let mintAuthority: web3.Keypair;
   let recipientToken: web3.PublicKey;
   let sessionKey: web3.Keypair;
+  // Loan currency: a plain 6-decimal classic-SPL mint as a USDC stand-in.
+  let loanMint: web3.PublicKey;
+  let lenderLoanToken: web3.PublicKey;
+  let recipientLoanToken: web3.PublicKey;
 
   const cliffAmount = new BN(200_000);
   const perPeriod = new BN(100_000);
@@ -151,6 +157,37 @@ describe("loan + session claims", () => {
       recipientToken,
       mintAuthority,
       BigInt(total.toString())
+    );
+
+    loanMint = await createMint(
+      provider.connection,
+      payer,
+      mintAuthority.publicKey,
+      null,
+      6,
+      undefined,
+      undefined,
+      TOKEN_PROGRAM_ID
+    );
+    lenderLoanToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      loanMint,
+      lender.publicKey
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      loanMint,
+      lenderLoanToken,
+      mintAuthority,
+      BigInt(5_000_000)
+    );
+    recipientLoanToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      loanMint,
+      recipient.publicKey
     );
 
     // Session account owned by the (mock) session manager, authorizing the
@@ -233,6 +270,9 @@ describe("loan + session claims", () => {
         tokenMint: mint,
         escrowToken,
         recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: getAssociatedTokenAddressSync(loanMint, escrow, true),
+        loanTokenProgram: TOKEN_PROGRAM_ID,
         tokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
@@ -310,6 +350,11 @@ describe("loan + session claims", () => {
         escrow,
         lender: lender.publicKey,
         recipient: recipient.publicKey,
+        loanMint,
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .signers([lender])
@@ -324,15 +369,27 @@ describe("loan + session claims", () => {
       assert.include(String(err), "WrongLoanState");
     }
 
-    // Repay + settle -> Idle.
+    // Repay + settle -> Idle. Repayment is a plain token transfer to the
+    // escrow's loan ATA; the 100_000 fee comes from a top-up.
+    await mintTo(
+      provider.connection,
+      payer,
+      loanMint,
+      recipientLoanToken,
+      mintAuthority,
+      BigInt(100_000)
+    );
     await sendAndConfirmTransaction(
       provider.connection,
       new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: recipient.publicKey,
-          toPubkey: escrow,
-          lamports: 1_100_000,
-        })
+        createTransferCheckedInstruction(
+          recipientLoanToken,
+          loanMint,
+          getAssociatedTokenAddressSync(loanMint, escrow, true),
+          recipient.publicKey,
+          BigInt(1_100_000),
+          6
+        )
       ),
       [recipient]
     );
@@ -340,9 +397,18 @@ describe("loan + session claims", () => {
       .settle()
       .accounts({
         escrow,
+        payer: payer.publicKey,
         lender: lender.publicKey,
         recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: getAssociatedTokenAddressSync(loanMint, escrow, true),
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
       })
+      .signers([payer])
       .rpc();
 
     // Idle again: wait out one vesting period and claim through the session.

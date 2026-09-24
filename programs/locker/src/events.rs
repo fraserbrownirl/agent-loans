@@ -138,5 +138,8 @@ pub struct EventDefaulted {
 #[event]
 pub struct EventSwept {
     pub escrow: Pubkey,
+    /// Stray lamports swept.
     pub amount: u64,
+    /// Stray loan-mint base units swept.
+    pub loan_amount: u64,
 }

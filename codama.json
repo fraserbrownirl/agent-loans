@@ -1,0 +1,13 @@
+{
+  "idl": "target/idl/locker.json",
+  "scripts": {
+    "js": [
+      {
+        "from": "@codama/renderers-js",
+        "args": [
+          "clients/ts/locker/src/generated"
+        ]
+      }
+    ]
+  }
+}

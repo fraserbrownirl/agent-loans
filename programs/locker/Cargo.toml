@@ -18,6 +18,9 @@ anchor-debug = []
 default = []
 localnet = []
 staging = []
+# Pins the loan currency to canonical mainnet USDC. Without it the pin is
+# the devnet test mint; localnet accepts any classic-SPL mint.
+mainnet = []
 # Session auth (fogo-sessions-sdk) is only meaningful where the real
 # session-manager program is deployed: Fogo clusters and localnet tests.
 # Solana devnet/mainnet builds must NOT enable this — the anchor address is

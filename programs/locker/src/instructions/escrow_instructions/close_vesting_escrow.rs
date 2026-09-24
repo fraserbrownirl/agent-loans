@@ -1,6 +1,7 @@
 use crate::*;
 use anchor_spl::{
     memo::Memo,
+    token::Token,
     token_interface::{close_account, CloseAccount, Mint, TokenAccount, TokenInterface},
 };
 use util::{
@@ -51,6 +52,17 @@ pub struct CloseVestingEscrowCtx<'info> {
 
     /// Memo program.
     pub memo_program: Program<'info, Memo>,
+
+    /// Loan currency mint. Required when the escrow is a loan lock.
+    pub loan_mint: Option<Box<InterfaceAccount<'info, Mint>>>,
+
+    /// Escrow loan token account, closed here so its rent is not stranded.
+    /// Must be empty; sweep recovers any strays first.
+    #[account(mut)]
+    pub escrow_loan_token: Option<Box<InterfaceAccount<'info, TokenAccount>>>,
+
+    /// Loan token program (classic SPL). Required when loan-enabled.
+    pub loan_token_program: Option<Program<'info, Token>>,
 }
 
 pub fn handle_close_vesting_escrow<'c: 'info, 'info>(
@@ -135,6 +147,54 @@ pub fn handle_close_vesting_escrow<'c: 'info, 'info>(
             },
             &[&escrow_seeds[..]],
         ))?;
+
+        // A loan lock also owns a loan-token ATA; close it so its rent is
+        // not stranded. It must be empty — sweep recovers strays first.
+        if escrow.is_loan_enabled() {
+            let loan_mint = ctx
+                .accounts
+                .loan_mint
+                .as_ref()
+                .ok_or(LockerError::InvalidParams)?;
+            let escrow_loan_token = ctx
+                .accounts
+                .escrow_loan_token
+                .as_ref()
+                .ok_or(LockerError::InvalidParams)?;
+            let loan_token_program = ctx
+                .accounts
+                .loan_token_program
+                .as_ref()
+                .ok_or(LockerError::InvalidParams)?;
+            require_keys_eq!(
+                loan_mint.key(),
+                escrow.loan_mint,
+                LockerError::InvalidLoanMint
+            );
+            let expected = anchor_spl::associated_token::get_associated_token_address_with_program_id(
+                &ctx.accounts.escrow.key(),
+                &escrow.loan_mint,
+                &Token::id(),
+            );
+            require_keys_eq!(
+                expected,
+                escrow_loan_token.key(),
+                LockerError::InvalidEscrowTokenAddress
+            );
+            require!(
+                escrow_loan_token.amount == 0,
+                LockerError::EscrowLoanTokenNotEmpty
+            );
+            close_account(CpiContext::new_with_signer(
+                loan_token_program.to_account_info(),
+                CloseAccount {
+                    account: escrow_loan_token.to_account_info(),
+                    destination: ctx.accounts.creator.to_account_info(),
+                    authority: ctx.accounts.escrow.to_account_info(),
+                },
+                &[&escrow_seeds[..]],
+            ))?;
+        }
     }
 
     // close escrow metadata

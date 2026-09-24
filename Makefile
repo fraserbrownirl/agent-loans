@@ -1,4 +1,4 @@
-# Locker (fork of fogo-locker with one SOL loan per vesting lock)
+# Locker (fork of fogo-locker with one USDC loan per vesting lock)
 
 # One program id for every cluster. The program keypair is a local secret
 # at keys/locker-keypair.json (gitignored, never committed); mainnet gets a
@@ -40,6 +40,10 @@ build/localnet: ## Build for localnet (sessions enabled via mock session manager
 
 build/devnet: ## Build for Solana devnet (session path compiled out)
 	anchor build -p locker
+	@cp target/idl/locker.json ./sdk/artifacts/
+
+build/mainnet-solana: ## Build for Solana mainnet (no sessions, loan mint pinned to USDC)
+	anchor build -p locker -- --features mainnet
 	@cp target/idl/locker.json ./sdk/artifacts/
 
 build/testnet: ## Build for Fogo testnet (sessions enabled)

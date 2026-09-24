@@ -13,6 +13,7 @@ import {
   mintTo,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  createTransferCheckedInstruction,
 } from "@solana/spl-token";
 import { sha256 } from "js-sha256";
 import { assert } from "chai";
@@ -90,6 +91,30 @@ describe("loan", () => {
   let mint: web3.PublicKey;
   let mintAuthority: web3.Keypair;
   let recipientToken: web3.PublicKey;
+  // Loan currency: a plain 6-decimal classic-SPL mint as a USDC stand-in.
+  // Localnet builds accept any classic mint; pinned builds take USDC only.
+  let loanMint: web3.PublicKey;
+  let lenderLoanToken: web3.PublicKey;
+  let recipientLoanToken: web3.PublicKey;
+
+  const escrowLoanToken = (escrow: web3.PublicKey) =>
+    getAssociatedTokenAddressSync(loanMint, escrow, true);
+
+  /// Repay by a plain token transfer to the escrow's loan ATA — the same
+  /// shape as an agent's wallet_transfer in production.
+  async function repay(escrow: web3.PublicKey, amount: number) {
+    const tx = new Transaction().add(
+      createTransferCheckedInstruction(
+        recipientLoanToken,
+        loanMint,
+        escrowLoanToken(escrow),
+        recipient.publicKey,
+        BigInt(amount),
+        6
+      )
+    );
+    await sendAndConfirmTransaction(provider.connection, tx, [recipient]);
+  }
 
   const cliffAmount = new BN(200_000);
   const perPeriod = new BN(100_000);
@@ -130,9 +155,37 @@ describe("loan", () => {
       mintAuthority,
       BigInt(total.add(new BN(5)).toString())
     );
+
+    loanMint = await createMint(
+      provider.connection,
+      payer,
+      mintAuthority.publicKey,
+      null,
+      6,
+      undefined,
+      undefined,
+      TOKEN_PROGRAM_ID
+    );
+    lenderLoanToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      loanMint,
+      lender.publicKey
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      loanMint,
+      lenderLoanToken,
+      mintAuthority,
+      BigInt(20_000_000)
+    );
+    // The recipient's loan ATA is created by the first fill
+    // (init_if_needed), mirroring an agent that never held the loan mint.
+    recipientLoanToken = getAssociatedTokenAddressSync(loanMint, recipient.publicKey);
   });
 
-  it("funds with excess refunded, lends SOL, and returns to idle when repaid", async () => {
+  it("funds with excess refunded, lends USDC, and returns to idle when repaid", async () => {
     const now = Math.floor(Date.now() / 1000);
     const start = new BN(now);
     const cliff = new BN(now + 40 * 24 * 60 * 60);
@@ -178,6 +231,9 @@ describe("loan", () => {
         tokenMint: mint,
         escrowToken,
         recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(escrow),
+        loanTokenProgram: TOKEN_PROGRAM_ID,
         tokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
@@ -260,21 +316,50 @@ describe("loan", () => {
       ),
       [lender]
     );
-    const recipientBeforeFill = await provider.connection.getBalance(recipient.publicKey);
 
+    // Stray lamports are swept to the recipient while the offer is live.
+    const recipientBeforeSweep = await provider.connection.getBalance(recipient.publicKey);
+    await program.methods
+      .sweep()
+      .accounts({
+        escrow,
+        payer: payer.publicKey,
+        recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(escrow),
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([payer])
+      .rpc();
+    const recipientAfterSweep = await provider.connection.getBalance(recipient.publicKey);
+    assert.equal(recipientAfterSweep - recipientBeforeSweep, stray);
+
+    const lenderBeforeFill = (await getAccount(provider.connection, lenderLoanToken)).amount;
     await program.methods
       .fill(new BN(1))
       .accounts({
         escrow,
         lender: lender.publicKey,
         recipient: recipient.publicKey,
+        loanMint,
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .signers([lender])
       .rpc();
 
-    const recipientAfterFill = await provider.connection.getBalance(recipient.publicKey);
-    assert.equal(recipientAfterFill - recipientBeforeFill, 1_000_000 + stray);
+    const lenderAfterFill = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    assert.equal((lenderBeforeFill - lenderAfterFill).toString(), "1000000");
+    // The principal landed in the recipient's loan ATA (created by the
+    // sweep above; fill would have created it otherwise).
+    const recipientLoanAccount = await getAccount(provider.connection, recipientLoanToken);
+    assert.equal(recipientLoanAccount.amount.toString(), "1000000");
 
     try {
       await program.methods
@@ -283,6 +368,11 @@ describe("loan", () => {
           escrow,
           lender: lender.publicKey,
           recipient: recipient.publicKey,
+          loanMint,
+          lenderLoanToken,
+          recipientLoanToken,
+          loanTokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
           systemProgram: SystemProgram.programId,
         })
         .signers([lender])
@@ -292,29 +382,41 @@ describe("loan", () => {
       assert.include(String(err), "WrongLoanState");
     }
 
-    await sendAndConfirmTransaction(
+    // Repay 1_100_000 + 7 overpayment: top up the 100_007 the principal
+    // does not cover, then a plain token transfer to the escrow loan ATA.
+    await mintTo(
       provider.connection,
-      new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: recipient.publicKey,
-          toPubkey: escrow,
-          lamports: 1_100_000 + 7,
-        })
-      ),
-      [recipient]
+      payer,
+      loanMint,
+      recipientLoanToken,
+      mintAuthority,
+      BigInt(100_007)
     );
+    await repay(escrow, 1_100_000 + 7);
 
-    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    const lenderBefore = (await getAccount(provider.connection, lenderLoanToken)).amount;
     await program.methods
       .settle()
       .accounts({
         escrow,
+        payer: payer.publicKey,
         lender: lender.publicKey,
         recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(escrow),
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
       })
+      .signers([payer])
       .rpc();
-    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
-    assert.equal(lenderAfter - lenderBefore, 1_100_000);
+    const lenderAfter = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    assert.equal((lenderAfter - lenderBefore).toString(), "1100000");
+    // The 7-unit overpayment returns to the recipient.
+    const recipientAfterSettle = (await getAccount(provider.connection, recipientLoanToken)).amount;
+    assert.equal(recipientAfterSettle.toString(), "7");
 
     const state = await program.account.vestingEscrow.fetch(escrow);
     assert.equal(state.loanState, 0);
@@ -333,8 +435,11 @@ describe("loan", () => {
     mintKey: web3.PublicKey,
     tokenProgram: web3.PublicKey,
     salt: number,
-    bounds: OfferBounds = DEFAULT_BOUNDS
+    bounds: OfferBounds = DEFAULT_BOUNDS,
+    loan: { mint: web3.PublicKey; program: web3.PublicKey } | null = null
   ): Promise<LockCtx> {
+    const loanMintKey = loan?.mint ?? loanMint;
+    const loanProgram = loan?.program ?? TOKEN_PROGRAM_ID;
     const now = Math.floor(Date.now() / 1000);
     const start = new BN(now + salt);
     const cliff = new BN(now + salt + 40 * DAY);
@@ -379,6 +484,9 @@ describe("loan", () => {
         tokenMint: mintKey,
         escrowToken,
         recipient: recipient.publicKey,
+        loanMint: loanMintKey,
+        escrowLoanToken: getAssociatedTokenAddressSync(loanMintKey, escrow, true, loanProgram),
+        loanTokenProgram: loanProgram,
         tokenProgram,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
@@ -444,9 +552,34 @@ describe("loan", () => {
         escrow,
         lender: lender.publicKey,
         recipient: recipient.publicKey,
+        loanMint,
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
       .signers([lender])
+      .rpc();
+  }
+
+  async function settle(escrow: web3.PublicKey) {
+    await program.methods
+      .settle()
+      .accounts({
+        escrow,
+        payer: payer.publicKey,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(escrow),
+        lenderLoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([payer])
       .rpc();
   }
 
@@ -466,6 +599,15 @@ describe("loan", () => {
         lender: lenderKey.publicKey,
         lenderToken,
         recipient: recipient.publicKey,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(lock.escrow),
+        // Derived from the passed key so the non-lender case reaches the
+        // NotLender constraint instead of failing token-owner first.
+        lenderLoanToken: getAssociatedTokenAddressSync(loanMint, lenderKey.publicKey),
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
         tokenProgram,
       })
       .signers([lenderKey])
@@ -558,12 +700,17 @@ describe("loan", () => {
         escrowToken: lock.escrowToken,
         recipient: recipient.publicKey,
         recipientToken,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(lock.escrow),
+        loanTokenProgram: TOKEN_PROGRAM_ID,
         tokenProgram: TOKEN_PROGRAM_ID,
       })
       .rpc();
     const after = await getAccount(provider.connection, recipientToken);
     assert.equal(Number(after.amount - before.amount), 123_456);
     assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
+    // The loan ATA closed with the escrow.
+    assert.isNull(await provider.connection.getAccountInfo(escrowLoanToken(lock.escrow)));
   });
 
   it("rejects a stale fill nonce and bumps the nonce on re-publish", async () => {
@@ -765,29 +912,12 @@ describe("loan", () => {
     });
     await fill(lock.escrow, 1);
 
-    await sendAndConfirmTransaction(
-      provider.connection,
-      new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: recipient.publicKey,
-          toPubkey: lock.escrow,
-          lamports: 550_000,
-        })
-      ),
-      [recipient]
-    );
+    await repay(lock.escrow, 550_000);
 
-    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
-    await program.methods
-      .settle()
-      .accounts({
-        escrow: lock.escrow,
-        lender: lender.publicKey,
-        recipient: recipient.publicKey,
-      })
-      .rpc();
-    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
-    assert.equal(lenderAfter - lenderBefore, 550_000);
+    const lenderBefore = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    await settle(lock.escrow);
+    const lenderAfter = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    assert.equal((lenderAfter - lenderBefore).toString(), "550000");
 
     let state = await program.account.vestingEscrow.fetch(lock.escrow);
     assert.equal(state.loanState, 2);
@@ -822,17 +952,7 @@ describe("loan", () => {
     await fill(lock.escrow, 1);
 
     // Repay half, but let claim_default run the settle itself.
-    await sendAndConfirmTransaction(
-      provider.connection,
-      new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: recipient.publicKey,
-          toPubkey: lock.escrow,
-          lamports: 550_000,
-        })
-      ),
-      [recipient]
-    );
+    await repay(lock.escrow, 550_000);
 
     await sleep(9_500);
     const lenderToken = await createAssociatedTokenAccountIdempotent(
@@ -841,13 +961,13 @@ describe("loan", () => {
       mint,
       lender.publicKey
     );
-    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    const lenderBefore = (await getAccount(provider.connection, lenderLoanToken)).amount;
     const tokensBefore = (await getAccount(provider.connection, lenderToken)).amount;
     await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
-    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
+    const lenderAfter = (await getAccount(provider.connection, lenderLoanToken)).amount;
 
-    // Repayment lamports and seized collateral land in one instruction.
-    assert.isAtLeast(lenderAfter - lenderBefore, 550_000 - 10_000);
+    // Repayment tokens and seized collateral land in one instruction.
+    assert.equal((lenderAfter - lenderBefore).toString(), "550000");
     const tokensAfter = (await getAccount(provider.connection, lenderToken)).amount;
     assert.equal((tokensAfter - tokensBefore).toString(), "600000");
     const state = await program.account.vestingEscrow.fetch(lock.escrow);
@@ -879,33 +999,25 @@ describe("loan", () => {
     await fundAndConfirm(lock, mint2022, TOKEN_2022_PROGRAM_ID, recipientToken2022);
     await publishDefault(lock.escrow);
 
-    const recipientBefore = await provider.connection.getBalance(recipient.publicKey);
+    // The collateral is Token-2022; the loan legs stay classic SPL.
+    const recipientBefore = (await getAccount(provider.connection, recipientLoanToken)).amount;
     await fill(lock.escrow, 1);
-    const recipientAfter = await provider.connection.getBalance(recipient.publicKey);
-    assert.equal(recipientAfter - recipientBefore, 1_000_000);
+    const recipientAfter = (await getAccount(provider.connection, recipientLoanToken)).amount;
+    assert.equal((recipientAfter - recipientBefore).toString(), "1000000");
 
-    await sendAndConfirmTransaction(
+    await mintTo(
       provider.connection,
-      new Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: recipient.publicKey,
-          toPubkey: lock.escrow,
-          lamports: 1_100_000,
-        })
-      ),
-      [recipient]
+      payer,
+      loanMint,
+      recipientLoanToken,
+      mintAuthority,
+      BigInt(100_000)
     );
-    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
-    await program.methods
-      .settle()
-      .accounts({
-        escrow: lock.escrow,
-        lender: lender.publicKey,
-        recipient: recipient.publicKey,
-      })
-      .rpc();
-    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
-    assert.equal(lenderAfter - lenderBefore, 1_100_000);
+    await repay(lock.escrow, 1_100_000);
+    const lenderBefore = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    await settle(lock.escrow);
+    const lenderAfter = (await getAccount(provider.connection, lenderLoanToken)).amount;
+    assert.equal((lenderAfter - lenderBefore).toString(), "1100000");
 
     const state = await program.account.vestingEscrow.fetch(lock.escrow);
     assert.equal(state.loanState, 0);
@@ -977,6 +1089,64 @@ describe("loan", () => {
       assert.fail("freeze authority mint must be rejected");
     } catch (err) {
       assert.include(String(err), "UnsupportedMintExtension");
+    }
+  });
+
+  it("rejects a loan currency with a freeze authority or a 2022 program", async () => {
+    // Freeze authority on the loan currency: rejected even on localnet,
+    // where any classic mint is otherwise accepted.
+    const freezeLoan = web3.Keypair.generate();
+    const lamports = await provider.connection.getMinimumBalanceForRentExemption(82);
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: payer.publicKey,
+          newAccountPubkey: freezeLoan.publicKey,
+          space: 82,
+          lamports,
+          programId: TOKEN_PROGRAM_ID,
+        }),
+        createInitializeMint2Instruction(
+          freezeLoan.publicKey,
+          6,
+          mintAuthority.publicKey,
+          payer.publicKey,
+          TOKEN_PROGRAM_ID
+        )
+      ),
+      [payer, freezeLoan]
+    );
+    try {
+      await openLockWith(mint, TOKEN_PROGRAM_ID, 12, DEFAULT_BOUNDS, {
+        mint: freezeLoan.publicKey,
+        program: TOKEN_PROGRAM_ID,
+      });
+      assert.fail("freeze-authority loan mint must be rejected");
+    } catch (err) {
+      assert.include(String(err), "UnsupportedMintExtension");
+    }
+
+    // A Token-2022 loan currency: the typed loan_token_program account
+    // rejects any program but classic SPL.
+    const mint2022Loan = await createMint(
+      provider.connection,
+      payer,
+      mintAuthority.publicKey,
+      null,
+      6,
+      web3.Keypair.generate(),
+      undefined,
+      TOKEN_2022_PROGRAM_ID
+    );
+    try {
+      await openLockWith(mint, TOKEN_PROGRAM_ID, 13, DEFAULT_BOUNDS, {
+        mint: mint2022Loan,
+        program: TOKEN_2022_PROGRAM_ID,
+      });
+      assert.fail("a Token-2022 loan currency must be rejected");
+    } catch (err) {
+      assert.include(String(err), "InvalidProgramId");
     }
   });
 });
