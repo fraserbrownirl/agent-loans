@@ -1,5 +1,5 @@
 {
-  "address": "LockvXm2nWht6EvHf44AmCuS3eMKRiWTuks2x27XRRo",
+  "address": "Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek",
   "metadata": {
     "name": "locker",
     "version": "0.5.0",
@@ -7,6 +7,103 @@
     "description": "Created with Anchor"
   },
   "instructions": [
+    {
+      "name": "cancel_unfunded",
+      "discriminator": [
+        7,
+        11,
+        92,
+        226,
+        201,
+        56,
+        156,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_mint",
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "escrow_token",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "escrow"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "token_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "recipient_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    },
     {
       "name": "cancel_vesting_escrow",
       "docs": [
@@ -320,10 +417,9 @@
         {
           "name": "recipient",
           "docs": [
-            "Recipient."
+            "Recipient. A loan lock pays this account without its signature."
           ],
           "writable": true,
-          "signer": true,
           "relations": [
             "escrow"
           ]
@@ -381,6 +477,140 @@
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "claim_default",
+      "discriminator": [
+        12,
+        132,
+        209,
+        37,
+        163,
+        22,
+        128,
+        241
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_mint",
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "escrow_token",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "escrow"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "token_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "lender",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "lender_token",
+          "writable": true
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
     },
     {
       "name": "claim_v2",
@@ -484,10 +714,9 @@
         {
           "name": "recipient",
           "docs": [
-            "Recipient."
+            "Recipient. A loan lock pays this account without its signature."
           ],
           "writable": true,
-          "signer": true,
           "relations": [
             "escrow"
           ]
@@ -858,6 +1087,103 @@
           }
         }
       ]
+    },
+    {
+      "name": "confirm_lock",
+      "discriminator": [
+        3,
+        194,
+        178,
+        182,
+        176,
+        225,
+        165,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "token_mint",
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "escrow_token",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "escrow"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "token_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "recipient_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
     },
     {
       "name": "create_root_escrow",
@@ -2014,6 +2340,79 @@
       ]
     },
     {
+      "name": "fill",
+      "discriminator": [
+        168,
+        96,
+        183,
+        163,
+        92,
+        10,
+        40,
+        160
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "lender",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "fund_root_escrow",
       "docs": [
         "Fund root escrow"
@@ -2185,6 +2584,356 @@
       ]
     },
     {
+      "name": "open_lock",
+      "discriminator": [
+        74,
+        106,
+        38,
+        15,
+        150,
+        234,
+        190,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "base"
+        },
+        {
+          "name": "escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  101,
+                  115,
+                  99,
+                  114,
+                  111,
+                  119
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "base"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_mint"
+        },
+        {
+          "name": "escrow_token",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "escrow"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "token_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "recipient"
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "OpenLockParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "publish_offer",
+      "discriminator": [
+        175,
+        252,
+        74,
+        202,
+        147,
+        215,
+        186,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "offer_authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "PublishOfferParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "settle",
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "lender",
+          "writable": true
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "sweep",
+      "discriminator": [
+        40,
+        23,
+        234,
+        175,
+        14,
+        61,
+        154,
+        177
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "recipient",
+          "writable": true,
+          "relations": [
+            "escrow"
+          ]
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "update_vesting_escrow_recipient",
       "docs": [
         "Update vesting escrow metadata",
@@ -2281,6 +3030,63 @@
           }
         }
       ]
+    },
+    {
+      "name": "withdraw_offer",
+      "discriminator": [
+        203,
+        38,
+        131,
+        234,
+        204,
+        122,
+        53,
+        150
+      ],
+      "accounts": [
+        {
+          "name": "escrow",
+          "writable": true
+        },
+        {
+          "name": "offer_authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "event_authority",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program"
+        }
+      ],
+      "args": []
     }
   ],
   "accounts": [
@@ -2443,6 +3249,32 @@
       ]
     },
     {
+      "name": "EventDefaulted",
+      "discriminator": [
+        111,
+        252,
+        251,
+        251,
+        99,
+        119,
+        38,
+        192
+      ]
+    },
+    {
+      "name": "EventFilled",
+      "discriminator": [
+        173,
+        45,
+        20,
+        246,
+        161,
+        138,
+        21,
+        241
+      ]
+    },
+    {
       "name": "EventFundRootEscrow",
       "discriminator": [
         74,
@@ -2453,6 +3285,71 @@
         235,
         138,
         81
+      ]
+    },
+    {
+      "name": "EventOfferPublished",
+      "discriminator": [
+        59,
+        26,
+        37,
+        24,
+        71,
+        95,
+        242,
+        42
+      ]
+    },
+    {
+      "name": "EventOfferWithdrawn",
+      "discriminator": [
+        85,
+        29,
+        71,
+        43,
+        148,
+        162,
+        13,
+        66
+      ]
+    },
+    {
+      "name": "EventRepaid",
+      "discriminator": [
+        138,
+        221,
+        48,
+        22,
+        115,
+        174,
+        94,
+        220
+      ]
+    },
+    {
+      "name": "EventSettled",
+      "discriminator": [
+        42,
+        215,
+        248,
+        63,
+        93,
+        46,
+        48,
+        44
+      ]
+    },
+    {
+      "name": "EventSwept",
+      "discriminator": [
+        235,
+        99,
+        39,
+        60,
+        179,
+        124,
+        206,
+        16
       ]
     },
     {
@@ -2597,8 +3494,68 @@
     },
     {
       "code": 6025,
+      "name": "SessionsNotSupported",
+      "msg": "Session auth is not supported by this build"
+    },
+    {
+      "code": 6026,
       "name": "InvalidTokenOwner",
       "msg": "Token account not owned by session user"
+    },
+    {
+      "code": 6027,
+      "name": "WrongLoanState",
+      "msg": "Loan state does not allow this instruction"
+    },
+    {
+      "code": 6028,
+      "name": "OfferExpired",
+      "msg": "Offer has expired"
+    },
+    {
+      "code": 6029,
+      "name": "NonceMismatch",
+      "msg": "Offer nonce does not match"
+    },
+    {
+      "code": 6030,
+      "name": "MaturityAfterLockEnd",
+      "msg": "Maturity is after the lock's final unlock"
+    },
+    {
+      "code": 6031,
+      "name": "NotDelinquent",
+      "msg": "Loan is not delinquent"
+    },
+    {
+      "code": 6032,
+      "name": "NotLender",
+      "msg": "Signer is not the recorded lender"
+    },
+    {
+      "code": 6033,
+      "name": "InvalidOfferTerms",
+      "msg": "Offer terms are invalid"
+    },
+    {
+      "code": 6034,
+      "name": "UnsupportedMintExtension",
+      "msg": "Mint extension is not supported for a loan lock"
+    },
+    {
+      "code": 6035,
+      "name": "InvalidDestination",
+      "msg": "Destination token account is invalid"
+    },
+    {
+      "code": 6036,
+      "name": "InsufficientLockedBalance",
+      "msg": "Vault does not hold the locked amount yet"
+    },
+    {
+      "code": 6037,
+      "name": "LoanNotEnabled",
+      "msg": "This escrow is not a loan lock"
     }
   ],
   "types": [
@@ -2983,6 +3940,58 @@
       }
     },
     {
+      "name": "EventDefaulted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "lender",
+            "type": "pubkey"
+          },
+          {
+            "name": "seized_amount",
+            "type": "u64"
+          },
+          {
+            "name": "repaid",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventFilled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "lender",
+            "type": "pubkey"
+          },
+          {
+            "name": "principal",
+            "type": "u64"
+          },
+          {
+            "name": "offer_nonce",
+            "type": "u64"
+          },
+          {
+            "name": "funded_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "EventFundRootEscrow",
       "type": {
         "kind": "struct",
@@ -2993,6 +4002,114 @@
           },
           {
             "name": "funded_amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventOfferPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "offer_nonce",
+            "type": "u64"
+          },
+          {
+            "name": "principal",
+            "type": "u64"
+          },
+          {
+            "name": "repay_amount",
+            "type": "u64"
+          },
+          {
+            "name": "maturity",
+            "type": "i64"
+          },
+          {
+            "name": "offer_expiry",
+            "type": "i64"
+          },
+          {
+            "name": "floor_bps",
+            "type": "u16"
+          },
+          {
+            "name": "floor_cliff_secs",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventOfferWithdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "offer_nonce",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventRepaid",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "offer_nonce",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "repaid",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "EventSwept",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "escrow",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
             "type": "u64"
           }
         ]
@@ -3031,6 +4148,97 @@
       "type": {
         "kind": "struct",
         "fields": []
+      }
+    },
+    {
+      "name": "OpenLockParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vesting_start_time",
+            "type": "u64"
+          },
+          {
+            "name": "cliff_time",
+            "type": "u64"
+          },
+          {
+            "name": "frequency",
+            "type": "u64"
+          },
+          {
+            "name": "cliff_unlock_amount",
+            "type": "u64"
+          },
+          {
+            "name": "amount_per_period",
+            "type": "u64"
+          },
+          {
+            "name": "number_of_period",
+            "type": "u64"
+          },
+          {
+            "name": "offer_authority",
+            "docs": [
+              "Pubkey::default() means the recipient."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "max_principal",
+            "docs": [
+              "Hard bounds on any offer published for this lock, committed in the",
+              "schedule hash so the escrow address pins them."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "min_term_secs",
+            "type": "u64"
+          },
+          {
+            "name": "max_fee_bps",
+            "type": "u64"
+          },
+          {
+            "name": "min_floor_cliff_secs",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PublishOfferParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "principal",
+            "type": "u64"
+          },
+          {
+            "name": "repay_amount",
+            "type": "u64"
+          },
+          {
+            "name": "maturity",
+            "type": "i64"
+          },
+          {
+            "name": "offer_expiry",
+            "type": "i64"
+          },
+          {
+            "name": "floor_bps",
+            "type": "u16"
+          },
+          {
+            "name": "floor_cliff_secs",
+            "type": "u64"
+          }
+        ]
       }
     },
     {
@@ -3337,23 +4545,136 @@
             "type": "u64"
           },
           {
-            "name": "padding_1",
+            "name": "loan_state",
             "docs": [
-              "buffer"
+              "0 Idle, 1 Offered, 2 Active, 3 Defaulted, 4 Unfunded"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "loan_enabled",
+            "docs": [
+              "Set only by open_lock. Upstream escrows stay 0 and cannot take a loan."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "floor_bps",
+            "docs": [
+              "Share of straight-line repayment that must be met. 0 disables the floor."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "padding_loan",
+            "docs": [
+              "Aligns the following pubkeys and u64s."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                4
+              ]
+            }
+          },
+          {
+            "name": "offer_authority",
+            "docs": [
+              "Signer for publish_offer and withdraw_offer. Fixed at open_lock."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "lender",
+            "docs": [
+              "Recorded at fill."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "principal",
+            "docs": [
+              "Lamports the lender pays the agent."
             ],
             "type": "u64"
           },
           {
-            "name": "buffer",
+            "name": "repay_amount",
             "docs": [
-              "buffer"
+              "Lamports owed in total."
             ],
-            "type": {
-              "array": [
-                "u128",
-                5
-              ]
-            }
+            "type": "u64"
+          },
+          {
+            "name": "floor_cliff_secs",
+            "docs": [
+              "Seconds after funding before the floor applies."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "repaid",
+            "docs": [
+              "Lamports credited so far."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "seized_amount",
+            "docs": [
+              "Tokens taken by a lender on default."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "offer_nonce",
+            "docs": [
+              "Increments on every publish."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "maturity",
+            "docs": [
+              "Unix time the loan must be fully repaid by."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "offer_expiry",
+            "docs": [
+              "Unix time after which the offer cannot be filled."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "funded_at",
+            "docs": [
+              "Recorded at fill."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "max_principal",
+            "docs": [
+              "Hard offer bounds fixed at open_lock and committed in the schedule",
+              "hash: publish_offer can only publish terms within them, so even a",
+              "compromised offer authority cannot impose terms the recipient did",
+              "not accept when locking."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "min_term_secs",
+            "type": "u64"
+          },
+          {
+            "name": "max_fee_bps",
+            "type": "u64"
+          },
+          {
+            "name": "min_floor_cliff_secs",
+            "type": "u64"
           }
         ]
       }
