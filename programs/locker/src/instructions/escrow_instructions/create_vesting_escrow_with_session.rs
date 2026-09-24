@@ -61,7 +61,7 @@ pub fn handle_create_vesting_escrow_with_session<'c: 'info, 'info>(
     params: &CreateVestingEscrowParameters,
     remaining_accounts_info: Option<RemainingAccountsInfo>,
 ) -> Result<()> {
-    use fogo_sessions_sdk::session::{is_session, Session};
+    use fogo_sessions_sdk::session::is_session;
     use fogo_sessions_sdk::token::PROGRAM_SIGNER_SEED;
 
     require!(
@@ -78,11 +78,8 @@ pub fn handle_create_vesting_escrow_with_session<'c: 'info, 'info>(
         _ => Err(LockerError::IncorrectTokenProgramId),
     }?;
 
-    let user_pubkey = Session::extract_user_from_signer_or_session(
-        &ctx.accounts.signer_or_session,
-        ctx.program_id,
-    )
-    .map_err(|_| LockerError::InvalidSession)?;
+    let user_pubkey =
+        crate::util::extract_session_user(&ctx.accounts.signer_or_session, ctx.program_id)?;
 
     require!(
         ctx.accounts.sender_token.owner == user_pubkey,

@@ -120,10 +120,18 @@ pub struct VestingEscrow {
     pub offer_expiry: i64,
     /// Recorded at fill.
     pub funded_at: i64,
+    /// Hard offer bounds fixed at open_lock and committed in the schedule
+    /// hash: publish_offer can only publish terms within them, so even a
+    /// compromised offer authority cannot impose terms the recipient did
+    /// not accept when locking.
+    pub max_principal: u64,
+    pub min_term_secs: u64,
+    pub max_fee_bps: u64,
+    pub min_floor_cliff_secs: u64,
 }
 
-// 200 bytes of upstream fields through cancelled_at, plus 144 bytes of loan fields.
-const_assert_eq!(VestingEscrow::INIT_SPACE, 344);
+// 200 bytes of upstream fields through cancelled_at, plus 176 bytes of loan fields.
+const_assert_eq!(VestingEscrow::INIT_SPACE, 376);
 
 impl VestingEscrow {
     pub fn init(

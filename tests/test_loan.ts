@@ -35,6 +35,23 @@ function u64(n: number | BN): Buffer {
   return Buffer.from(new BN(n).toArray("le", 8));
 }
 
+/// Hard offer bounds fixed at open_lock and committed in the schedule hash.
+interface OfferBounds {
+  maxPrincipal: BN;
+  minTermSecs: BN;
+  maxFeeBps: BN;
+  minFloorCliffSecs: BN;
+}
+
+/// Fits every offer the suite publishes: 1_000_000 principal, 1_100_000
+/// repay (exactly 1000 bps), 10-day terms, floor cliff >= 2.
+const DEFAULT_BOUNDS: OfferBounds = {
+  maxPrincipal: new BN(1_000_000),
+  minTermSecs: new BN(1),
+  maxFeeBps: new BN(1_000),
+  minFloorCliffSecs: new BN(2),
+};
+
 function scheduleHash(
   recipient: web3.PublicKey,
   mint: web3.PublicKey,
@@ -44,7 +61,8 @@ function scheduleHash(
   cliffAmount: BN,
   perPeriod: BN,
   periods: BN,
-  authority: web3.PublicKey
+  authority: web3.PublicKey,
+  bounds: OfferBounds
 ): Buffer {
   const bytes = Buffer.concat([
     recipient.toBuffer(),
@@ -56,6 +74,10 @@ function scheduleHash(
     u64(perPeriod),
     u64(periods),
     authority.toBuffer(),
+    u64(bounds.maxPrincipal),
+    u64(bounds.minTermSecs),
+    u64(bounds.maxFeeBps),
+    u64(bounds.minFloorCliffSecs),
   ]);
   return Buffer.from(sha256.array(bytes));
 }
@@ -125,7 +147,8 @@ describe("loan", () => {
       cliffAmount,
       perPeriod,
       periods,
-      authority
+      authority,
+      DEFAULT_BOUNDS
     );
     const [base] = web3.PublicKey.findProgramAddressSync(
       [Buffer.from("base"), recipient.publicKey.toBuffer(), mint.toBuffer(), hash],
@@ -146,6 +169,7 @@ describe("loan", () => {
         amountPerPeriod: perPeriod,
         numberOfPeriod: periods,
         offerAuthority: authority,
+        ...DEFAULT_BOUNDS,
       })
       .accounts({
         payer: payer.publicKey,
@@ -308,7 +332,8 @@ describe("loan", () => {
   async function openLockWith(
     mintKey: web3.PublicKey,
     tokenProgram: web3.PublicKey,
-    salt: number
+    salt: number,
+    bounds: OfferBounds = DEFAULT_BOUNDS
   ): Promise<LockCtx> {
     const now = Math.floor(Date.now() / 1000);
     const start = new BN(now + salt);
@@ -323,7 +348,8 @@ describe("loan", () => {
       cliffAmount,
       perPeriod,
       periods,
-      authority
+      authority,
+      bounds
     );
     const [base] = web3.PublicKey.findProgramAddressSync(
       [Buffer.from("base"), recipient.publicKey.toBuffer(), mintKey.toBuffer(), hash],
@@ -344,6 +370,7 @@ describe("loan", () => {
         amountPerPeriod: perPeriod,
         numberOfPeriod: periods,
         offerAuthority: authority,
+        ...bounds,
       })
       .accounts({
         payer: payer.publicKey,
@@ -444,6 +471,72 @@ describe("loan", () => {
       .signers([lenderKey])
       .rpc();
   }
+
+  it("enforces the offer bounds fixed at open_lock", async () => {
+    const tight: OfferBounds = {
+      maxPrincipal: new BN(500_000),
+      minTermSecs: new BN(5 * DAY),
+      maxFeeBps: new BN(500),
+      minFloorCliffSecs: new BN(3),
+    };
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 20, tight);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+
+    const now = Math.floor(Date.now() / 1000);
+    // Within every bound: 400k principal, 250 bps fee, 10-day term, cliff 4.
+    const terms = {
+      principal: new BN(400_000),
+      repayAmount: new BN(410_000),
+      maturity: new BN(now + 10 * DAY),
+      offerExpiry: new BN(now + 60),
+      floorBps: 5_000,
+      floorCliffSecs: new BN(4),
+    };
+    const attempt = (over: Partial<typeof terms>) =>
+      program.methods
+        .publishOffer({ ...terms, ...over })
+        .accounts({ escrow: lock.escrow, offerAuthority: recipient.publicKey })
+        .signers([recipient])
+        .rpc();
+    const expectReject = async (p: Promise<string>, why: string) => {
+      try {
+        await p;
+        assert.fail(`expected InvalidOfferTerms: ${why}`);
+      } catch (err) {
+        assert.include(String(err), "InvalidOfferTerms", why);
+      }
+    };
+
+    await expectReject(attempt({ principal: new BN(500_001) }), "principal above the cap");
+    await expectReject(
+      attempt({ maturity: new BN(now + 5 * DAY - 60) }),
+      "term below the minimum"
+    );
+    // 24_000 fee on 400_000 principal is 600 bps, above the 500 bps cap.
+    await expectReject(attempt({ repayAmount: new BN(424_000) }), "fee above the cap");
+    await expectReject(
+      attempt({ floorCliffSecs: new BN(2) }),
+      "floor cliff below the lock minimum"
+    );
+
+    await attempt({});
+    const s = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal((s as any).loanState, 1); // Offered
+
+    // The bounds are committed in the schedule hash: changing any bound
+    // moves the escrow address, so a front-runner cannot open the same
+    // lock with weaker bounds.
+    const h1 = scheduleHash(
+      recipient.publicKey, mint, new BN(now), new BN(now + 40 * DAY), new BN(DAY),
+      cliffAmount, perPeriod, periods, recipient.publicKey, tight
+    );
+    const h2 = scheduleHash(
+      recipient.publicKey, mint, new BN(now), new BN(now + 40 * DAY), new BN(DAY),
+      cliffAmount, perPeriod, periods, recipient.publicKey,
+      { ...tight, maxFeeBps: new BN(10_000) }
+    );
+    assert.notEqual(h1.toString("hex"), h2.toString("hex"));
+  });
 
   it("returns vault tokens to the recipient on cancel while unfunded", async () => {
     const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1);

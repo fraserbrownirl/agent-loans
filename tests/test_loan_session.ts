@@ -64,6 +64,16 @@ function sessionAccountData(
   ]);
 }
 
+/// Hard offer bounds fixed at open_lock and committed in the schedule hash.
+/// Fits this suite's offer: 1_000_000 principal, 1_100_000 repay (exactly
+/// 1000 bps), 20-second term, floor cliff 2.
+const BOUNDS = {
+  maxPrincipal: new BN(1_000_000),
+  minTermSecs: new BN(1),
+  maxFeeBps: new BN(1_000),
+  minFloorCliffSecs: new BN(2),
+};
+
 function scheduleHash(
   recipient: web3.PublicKey,
   mint: web3.PublicKey,
@@ -85,6 +95,10 @@ function scheduleHash(
     u64(perPeriod),
     u64(periods),
     authority.toBuffer(),
+    u64(BOUNDS.maxPrincipal),
+    u64(BOUNDS.minTermSecs),
+    u64(BOUNDS.maxFeeBps),
+    u64(BOUNDS.minFloorCliffSecs),
   ]);
   return Buffer.from(sha256.array(bytes));
 }
@@ -210,6 +224,7 @@ describe("loan + session claims", () => {
         amountPerPeriod: perPeriod,
         numberOfPeriod: periods,
         offerAuthority: authority,
+        ...BOUNDS,
       })
       .accounts({
         payer: payer.publicKey,

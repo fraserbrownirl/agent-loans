@@ -18,6 +18,12 @@ anchor-debug = []
 default = []
 localnet = []
 staging = []
+# Session auth (fogo-sessions-sdk) is only meaningful where the real
+# session-manager program is deployed: Fogo clusters and localnet tests.
+# Solana devnet/mainnet builds must NOT enable this — the anchor address is
+# undeployed there, so session accounts are forgeable. Without the feature,
+# every session path fails closed with SessionsNotSupported.
+fogo-sessions = []
 idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 
 [dependencies]

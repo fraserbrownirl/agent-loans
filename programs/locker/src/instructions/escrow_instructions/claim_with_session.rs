@@ -47,18 +47,15 @@ pub fn handle_claim_with_session<'c: 'info, 'info>(
     max_amount: u64,
     remaining_accounts_info: Option<RemainingAccountsInfo>,
 ) -> Result<()> {
-    use fogo_sessions_sdk::session::{is_session, Session};
+    use fogo_sessions_sdk::session::is_session;
 
     require!(
         is_session(&ctx.accounts.signer_or_session),
         LockerError::InvalidSession
     );
 
-    let user_pubkey = Session::extract_user_from_signer_or_session(
-        &ctx.accounts.signer_or_session,
-        ctx.program_id,
-    )
-    .map_err(|_| LockerError::InvalidSession)?;
+    let user_pubkey =
+        crate::util::extract_session_user(&ctx.accounts.signer_or_session, ctx.program_id)?;
 
     require!(
         ctx.accounts.recipient_token.owner == user_pubkey,

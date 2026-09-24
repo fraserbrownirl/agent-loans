@@ -1,7 +1,8 @@
 # Locker (fork of fogo-locker with one SOL loan per vesting lock)
 
-# One program id for every cluster; the keypair is committed at
-# keys/locker-keypair.json.
+# One program id for every cluster. The program keypair is a local secret
+# at keys/locker-keypair.json (gitignored, never committed); mainnet gets a
+# fresh offline keypair and a Squads multisig upgrade authority.
 PROGRAM_ID_localnet := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 PROGRAM_ID_devnet   := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 PROGRAM_ID_testnet  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
@@ -32,17 +33,21 @@ PROGRAM_ID  := $(PROGRAM_ID_$(CLUSTER))
 build: ## Build on-chain program (CLUSTER=localnet|testnet|mainnet)
 	$(MAKE) build/$(CLUSTER)
 
-build/localnet: ## Build for localnet
-	anchor build -p locker --no-idl -- --features localnet
+build/localnet: ## Build for localnet (sessions enabled via mock session manager)
+	anchor build -p locker -- --features localnet
 	cargo build-sbf --manifest-path programs/mock-session-manager/Cargo.toml
 	@cp target/deploy/mock_session_manager.so artifacts/
 
-build/testnet: ## Build for testnet
+build/devnet: ## Build for Solana devnet (session path compiled out)
 	anchor build -p locker
 	@cp target/idl/locker.json ./sdk/artifacts/
 
-build/mainnet: ## Build for mainnet
-	anchor build -p locker
+build/testnet: ## Build for Fogo testnet (sessions enabled)
+	anchor build -p locker -- --features fogo-sessions
+	@cp target/idl/locker.json ./sdk/artifacts/
+
+build/mainnet: ## Build for Fogo mainnet (sessions enabled)
+	anchor build -p locker -- --features fogo-sessions
 	@cp target/idl/locker.json ./sdk/artifacts/
 
 build/verifiable: ## Build verifiable binary in Docker

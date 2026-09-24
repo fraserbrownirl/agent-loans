@@ -20,6 +20,12 @@ pub struct OpenLockParams {
     pub number_of_period: u64,
     /// Pubkey::default() means the recipient.
     pub offer_authority: Pubkey,
+    /// Hard bounds on any offer published for this lock, committed in the
+    /// schedule hash so the escrow address pins them.
+    pub max_principal: u64,
+    pub min_term_secs: u64,
+    pub max_fee_bps: u64,
+    pub min_floor_cliff_secs: u64,
 }
 
 impl OpenLockParams {
@@ -43,6 +49,10 @@ impl OpenLockParams {
             &self.amount_per_period.to_le_bytes(),
             &self.number_of_period.to_le_bytes(),
             authority.as_ref(),
+            &self.max_principal.to_le_bytes(),
+            &self.min_term_secs.to_le_bytes(),
+            &self.max_fee_bps.to_le_bytes(),
+            &self.min_floor_cliff_secs.to_le_bytes(),
         ])
         .to_bytes()
     }
@@ -114,6 +124,8 @@ pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Re
         schedule.get_total_deposit_amount()? > 0,
         LockerError::AmountIsZero
     );
+    // A zero cap would silently brick publish_offer for this lock.
+    require!(params.max_principal > 0, LockerError::InvalidOfferTerms);
 
     let recipient = ctx.accounts.recipient.key();
     let mint = ctx.accounts.token_mint.key();
@@ -147,6 +159,10 @@ pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Re
     escrow.loan_enabled = 1;
     escrow.loan_state = LoanState::Unfunded as u8;
     escrow.offer_authority = authority;
+    escrow.max_principal = params.max_principal;
+    escrow.min_term_secs = params.min_term_secs;
+    escrow.max_fee_bps = params.max_fee_bps;
+    escrow.min_floor_cliff_secs = params.min_floor_cliff_secs;
     Ok(())
 }
 
@@ -309,6 +325,26 @@ pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferP
     require!(params.floor_bps <= 10_000, LockerError::InvalidOfferTerms);
     require!(
         params.floor_cliff_secs >= MIN_FLOOR_CLIFF_SECS,
+        LockerError::InvalidOfferTerms
+    );
+    // Hard bounds fixed at open_lock. The earlier checks guarantee
+    // maturity > offer_expiry > now, so the term subtraction cannot
+    // underflow.
+    require!(
+        params.principal <= escrow.max_principal,
+        LockerError::InvalidOfferTerms
+    );
+    require!(
+        (params.maturity - now) as u64 >= escrow.min_term_secs,
+        LockerError::InvalidOfferTerms
+    );
+    require!(
+        (params.repay_amount - params.principal) as u128 * 10_000
+            <= escrow.max_fee_bps as u128 * params.principal as u128,
+        LockerError::InvalidOfferTerms
+    );
+    require!(
+        params.floor_cliff_secs >= escrow.min_floor_cliff_secs,
         LockerError::InvalidOfferTerms
     );
     let remaining = escrow
