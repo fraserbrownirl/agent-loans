@@ -19,4 +19,6 @@ pnpm-lock.yaml
 commands_mainnet
 
 .keys
-tmp
+tmpkeys/
+# Program keypairs are local secrets, never committed.
+keys/
