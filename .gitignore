@@ -26,3 +26,7 @@ keys/
 # runtime state
 tmp/
 server/data/
+
+# web build output
+web/dist/
+web/tsconfig.tsbuildinfo
