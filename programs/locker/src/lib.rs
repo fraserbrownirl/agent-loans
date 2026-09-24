@@ -1,0 +1,254 @@
+#![allow(unexpected_cfgs)]
+use anchor_lang::prelude::*;
+
+pub use errors::*;
+pub use events::*;
+pub use instructions::*;
+pub use state::*;
+
+use crate::util::RemainingAccountsInfo;
+
+#[macro_use]
+pub mod macros;
+
+pub mod instructions;
+
+pub mod state;
+
+pub mod errors;
+
+pub mod safe_math;
+
+pub mod events;
+
+pub mod util;
+
+declare_id!("Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek");
+
+#[program]
+pub mod locker {
+    use super::*;
+
+    /// Create a vesting escrow for the given params
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * params - The params needed by instruction.
+    ///   * vesting_start_time - The creation time of this escrow
+    ///   * cliff_time - Trade cliff time of the escrow
+    ///   * frequency - How frequent the claimable amount will be updated
+    ///   * cliff_unlock_amount - The amount unlocked after cliff time
+    ///   * amount_per_period - The amount unlocked per vesting period
+    ///   * number_of_period - The total number of vesting period
+    ///   * update_recipient_mode - Decide who can update the recipient of the escrow
+    ///   * cancel_mode - Decide who can cancel the the escrow
+    ///
+    pub fn create_vesting_escrow(
+        ctx: Context<CreateVestingEscrowCtx>,
+        params: CreateVestingEscrowParameters,
+    ) -> Result<()> {
+        handle_create_vesting_escrow(ctx, &params)
+    }
+
+    /// Claim maximum amount from the vesting escrow
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * max_amount - The maximum amount claimed by the recipient
+    ///
+    pub fn claim(ctx: Context<ClaimCtx>, max_amount: u64) -> Result<()> {
+        handle_claim(ctx, max_amount)
+    }
+
+    /// Create vesting escrow metadata
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * params - The params needed by instruction.
+    ///   * name - The name of the vesting escrow
+    ///   * description - The description of the vesting escrow
+    ///   * creator_email - The email of the creator
+    ///   * recipient_email - The email of the recipient
+    ///
+    pub fn create_vesting_escrow_metadata(
+        ctx: Context<CreateVestingEscrowMetadataCtx>,
+        params: CreateVestingEscrowMetadataParameters,
+    ) -> Result<()> {
+        handle_create_vesting_escrow_metadata(ctx, &params)
+    }
+
+    /// Update vesting escrow metadata
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * new_recipient - The address of the new recipient
+    /// * new_recipient_email - The email of the new recipient
+    ///
+    pub fn update_vesting_escrow_recipient(
+        ctx: Context<UpdateVestingEscrowRecipientCtx>,
+        new_recipient: Pubkey,
+        new_recipient_email: Option<String>,
+    ) -> Result<()> {
+        handle_update_vesting_escrow_recipient(ctx, new_recipient, new_recipient_email)
+    }
+
+    // V2 instructions
+
+    /// Create a vesting escrow for the given params
+    /// This instruction supports both splToken and token2022
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * params - The params needed by instruction.
+    ///   * vesting_start_time - The creation time of this escrow
+    ///   * cliff_time - Trade cliff time of the escrow
+    ///   * frequency - How frequent the claimable amount will be updated
+    ///   * cliff_unlock_amount - The amount unlocked after cliff time
+    ///   * amount_per_period - The amount unlocked per vesting period
+    ///   * number_of_period - The total number of vesting period
+    ///   * update_recipient_mode - Decide who can update the recipient of the escrow
+    ///   * cancel_mode - Decide who can cancel the the escrow
+    /// * remaining_accounts_info: additional accounts needed by instruction
+    ///
+    pub fn create_vesting_escrow_v2<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CreateVestingEscrow2Ctx<'info>>,
+        params: CreateVestingEscrowParameters,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_create_vesting_escrow2(ctx, &params, remaining_accounts_info)
+    }
+
+    /// Claim maximum amount from the vesting escrow
+    /// This instruction supports both splToken and token2022
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * max_amount - The maximum amount claimed by the recipient
+    /// * remaining_accounts_info: additional accounts needed by instruction
+    ///
+    pub fn claim_v2<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, Claim2Ctx<'info>>,
+        max_amount: u64,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_claim2(ctx, max_amount, remaining_accounts_info)
+    }
+
+    /// Cancel a vesting escrow.
+    ///   - The claimable token will be transferred to recipient
+    ///   - The remaining token will be transferred to the creator
+    /// This instruction supports both splToken and token2022
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * remaining_accounts_info: additional accounts needed by instruction
+    ///
+    pub fn cancel_vesting_escrow<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CancelVestingEscrowCtx<'info>>,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_cancel_vesting_escrow(ctx, remaining_accounts_info)
+    }
+
+    /// Close vesting escrow
+    ///  - Close vesting escrow and escrow ATA and escrow metadata if recipient already claimed all tokens
+    ///  - Rent receiver must be escrow's creator
+    /// This instruction supports both splToken and token2022
+    /// # Arguments
+    ///
+    /// * ctx - The accounts needed by instruction.
+    /// * remaining_accounts_info: additional accounts needed by instruction
+    ///
+    pub fn close_vesting_escrow<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CloseVestingEscrowCtx<'info>>,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_close_vesting_escrow(ctx, remaining_accounts_info)
+    }
+
+    // Instructions for RootEscrow
+    /// Create root escrow
+    pub fn create_root_escrow<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CreateRootEscrowCtx<'info>>,
+        params: CreateRootEscrowParameters,
+    ) -> Result<()> {
+        handle_create_root_escrow(ctx, &params)
+    }
+
+    /// Fund root escrow
+    pub fn fund_root_escrow<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, FundRootEscrowCtx<'info>>,
+        max_amount: u64,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_fund_root_escrow(ctx, max_amount, remaining_accounts_info)
+    }
+
+    /// Create vesting escrow from root
+    pub fn create_vesting_escrow_from_root<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CreateVestingEscrowFromRootCtx<'info>>,
+        params: CreateVestingEscrowFromRootParams,
+        proof: Vec<[u8; 32]>,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_create_vesting_escrow_from_root(ctx, &params, proof, remaining_accounts_info)
+    }
+
+    // Session-based instructions (Fogo Sessions support)
+
+    /// Create a vesting escrow with session-based signing
+    /// Supports delegated signing for lock campaign operations on Fogo blockchain.
+    pub fn create_vesting_escrow_with_session<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, CreateVestingEscrowWithSessionCtx<'info>>,
+        params: CreateVestingEscrowParameters,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_create_vesting_escrow_with_session(ctx, &params, remaining_accounts_info)
+    }
+
+    /// Claim from vesting escrow with session-based signing
+    /// Supports delegated signing for claim operations on Fogo blockchain.
+    pub fn claim_with_session<'c: 'info, 'info>(
+        ctx: Context<'_, '_, 'c, 'info, ClaimWithSessionCtx<'info>>,
+        max_amount: u64,
+        remaining_accounts_info: Option<RemainingAccountsInfo>,
+    ) -> Result<()> {
+        handle_claim_with_session(ctx, max_amount, remaining_accounts_info)
+    }
+
+    pub fn open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Result<()> {
+        handle_open_lock(ctx, params)
+    }
+
+    pub fn confirm_lock(ctx: Context<ConfirmLockCtx>) -> Result<()> {
+        handle_confirm_lock(ctx)
+    }
+
+    pub fn cancel_unfunded(ctx: Context<CancelUnfundedCtx>) -> Result<()> {
+        handle_cancel_unfunded(ctx)
+    }
+
+    pub fn publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferParams) -> Result<()> {
+        handle_publish_offer(ctx, params)
+    }
+
+    pub fn withdraw_offer(ctx: Context<WithdrawOfferCtx>) -> Result<()> {
+        handle_withdraw_offer(ctx)
+    }
+
+    pub fn fill(ctx: Context<FillCtx>, expected_nonce: u64) -> Result<()> {
+        handle_fill(ctx, expected_nonce)
+    }
+
+    pub fn settle(ctx: Context<SettleCtx>) -> Result<()> {
+        handle_settle(ctx)
+    }
+
+    pub fn sweep(ctx: Context<SweepCtx>) -> Result<()> {
+        handle_sweep(ctx)
+    }
+
+    pub fn claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
+        handle_claim_default(ctx)
+    }
+}

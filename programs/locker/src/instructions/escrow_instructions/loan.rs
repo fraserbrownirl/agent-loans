@@ -1,0 +1,706 @@
+use anchor_lang::solana_program::hash::hashv;
+use anchor_lang::system_program::{self, Transfer};
+use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::token_interface::{
+    transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked,
+};
+
+use crate::safe_math::SafeMath;
+use crate::*;
+
+pub const BASE_SEED: &[u8] = b"base";
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct OpenLockParams {
+    pub vesting_start_time: u64,
+    pub cliff_time: u64,
+    pub frequency: u64,
+    pub cliff_unlock_amount: u64,
+    pub amount_per_period: u64,
+    pub number_of_period: u64,
+    /// Pubkey::default() means the recipient.
+    pub offer_authority: Pubkey,
+}
+
+impl OpenLockParams {
+    pub fn resolved_authority(&self, recipient: Pubkey) -> Pubkey {
+        if self.offer_authority == Pubkey::default() {
+            recipient
+        } else {
+            self.offer_authority
+        }
+    }
+
+    pub fn schedule_hash(&self, recipient: Pubkey, mint: Pubkey) -> [u8; 32] {
+        let authority = self.resolved_authority(recipient);
+        hashv(&[
+            recipient.as_ref(),
+            mint.as_ref(),
+            &self.vesting_start_time.to_le_bytes(),
+            &self.cliff_time.to_le_bytes(),
+            &self.frequency.to_le_bytes(),
+            &self.cliff_unlock_amount.to_le_bytes(),
+            &self.amount_per_period.to_le_bytes(),
+            &self.number_of_period.to_le_bytes(),
+            authority.as_ref(),
+        ])
+        .to_bytes()
+    }
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone)]
+pub struct PublishOfferParams {
+    pub principal: u64,
+    pub repay_amount: u64,
+    pub maturity: i64,
+    pub offer_expiry: i64,
+    pub floor_bps: u16,
+    pub floor_cliff_secs: u64,
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+#[instruction(params: OpenLockParams)]
+pub struct OpenLockCtx<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    /// CHECK: address is the schedule. Derived in the handler from params.
+    pub base: UncheckedAccount<'info>,
+
+    #[account(
+        init,
+        seeds = [b"escrow".as_ref(), base.key().as_ref()],
+        bump,
+        payer = payer,
+        space = 8 + VestingEscrow::INIT_SPACE
+    )]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    pub token_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        init,
+        payer = payer,
+        associated_token::mint = token_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = token_program
+    )]
+    pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// CHECK: recorded as the recipient. Does not sign.
+    pub recipient: UncheckedAccount<'info>,
+
+    pub token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Result<()> {
+    crate::util::validate_loan_mint(&ctx.accounts.token_mint)?;
+
+    let schedule = CreateVestingEscrowParameters {
+        vesting_start_time: params.vesting_start_time,
+        cliff_time: params.cliff_time,
+        frequency: params.frequency,
+        cliff_unlock_amount: params.cliff_unlock_amount,
+        amount_per_period: params.amount_per_period,
+        number_of_period: params.number_of_period,
+        update_recipient_mode: UpdateRecipientMode::NeitherCreatorOrRecipient as u8,
+        cancel_mode: CancelMode::NeitherCreatorOrRecipient as u8,
+    };
+    schedule.validate()?;
+    require!(
+        schedule.get_total_deposit_amount()? > 0,
+        LockerError::AmountIsZero
+    );
+
+    let recipient = ctx.accounts.recipient.key();
+    let mint = ctx.accounts.token_mint.key();
+    let hash = params.schedule_hash(recipient, mint);
+    let (base, _bump) = Pubkey::find_program_address(
+        &[BASE_SEED, recipient.as_ref(), mint.as_ref(), hash.as_ref()],
+        ctx.program_id,
+    );
+    require_keys_eq!(ctx.accounts.base.key(), base, LockerError::InvalidParams);
+
+    let token_program_flag = token_program_flag_of(&ctx.accounts.token_mint.to_account_info())?;
+    let authority = params.resolved_authority(recipient);
+
+    let mut escrow = ctx.accounts.escrow.load_init()?;
+    escrow.init(
+        params.vesting_start_time,
+        params.cliff_time,
+        params.frequency,
+        params.cliff_unlock_amount,
+        params.amount_per_period,
+        params.number_of_period,
+        recipient,
+        mint,
+        ctx.accounts.payer.key(),
+        base,
+        ctx.bumps.escrow,
+        CancelMode::NeitherCreatorOrRecipient as u8,
+        CancelMode::NeitherCreatorOrRecipient as u8,
+        token_program_flag,
+    );
+    escrow.loan_enabled = 1;
+    escrow.loan_state = LoanState::Unfunded as u8;
+    escrow.offer_authority = authority;
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct ConfirmLockCtx<'info> {
+    #[account(mut, has_one = recipient, has_one = token_mint)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    pub token_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = token_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = token_program
+    )]
+    pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// CHECK: receives excess tokens. Must match the escrow recipient.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+
+    #[account(
+        mut,
+        token::mint = token_mint,
+        token::authority = recipient,
+        token::token_program = token_program
+    )]
+    pub recipient_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+pub fn handle_confirm_lock(ctx: Context<ConfirmLockCtx>) -> Result<()> {
+    let escrow = ctx.accounts.escrow.load()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    escrow.require_loan_state(LoanState::Unfunded)?;
+    let total = escrow.total_locked()?;
+    let balance = ctx.accounts.escrow_token.amount;
+    require!(balance >= total, LockerError::InsufficientLockedBalance);
+    let excess = balance.safe_sub(total)?;
+    let bump = escrow.escrow_bump;
+    let base = escrow.base;
+    drop(escrow);
+
+    if excess > 0 {
+        let bump_seed = [bump];
+        let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+        token_transfer(
+            &ctx.accounts.token_program,
+            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_mint,
+            &ctx.accounts.recipient_token,
+            &ctx.accounts.escrow,
+            excess,
+            &seeds,
+        )?;
+    }
+
+    let mut escrow = ctx.accounts.escrow.load_mut()?;
+    escrow.loan_state = LoanState::Idle as u8;
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct CancelUnfundedCtx<'info> {
+    #[account(mut, has_one = recipient, has_one = token_mint, close = recipient)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    pub token_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = token_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = token_program
+    )]
+    pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// CHECK: rent and any tokens return here.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+
+    #[account(
+        mut,
+        token::mint = token_mint,
+        token::authority = recipient,
+        token::token_program = token_program
+    )]
+    pub recipient_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+pub fn handle_cancel_unfunded(ctx: Context<CancelUnfundedCtx>) -> Result<()> {
+    let escrow = ctx.accounts.escrow.load()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    escrow.require_loan_state(LoanState::Unfunded)?;
+    let amount = ctx.accounts.escrow_token.amount;
+    let bump = escrow.escrow_bump;
+    let base = escrow.base;
+    drop(escrow);
+
+    if amount > 0 {
+        let bump_seed = [bump];
+        let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+        token_transfer(
+            &ctx.accounts.token_program,
+            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_mint,
+            &ctx.accounts.recipient_token,
+            &ctx.accounts.escrow,
+            amount,
+            &seeds,
+        )?;
+    }
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct PublishOfferCtx<'info> {
+    #[account(mut)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    #[account(mut, constraint = offer_authority.key() == escrow.load()?.offer_authority @ LockerError::NotPermitToDoThisAction)]
+    pub offer_authority: Signer<'info>,
+}
+
+pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferParams) -> Result<()> {
+    let mut escrow = ctx.accounts.escrow.load_mut()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    let now = Clock::get()?.unix_timestamp;
+    let state = escrow.loan_state()?;
+    let expired_offer = state == LoanState::Offered && now >= escrow.offer_expiry;
+    require!(
+        state == LoanState::Idle || expired_offer,
+        LockerError::WrongLoanState
+    );
+
+    require!(params.principal > 0, LockerError::InvalidOfferTerms);
+    require!(
+        params.repay_amount >= params.principal,
+        LockerError::InvalidOfferTerms
+    );
+    require!(
+        now < params.offer_expiry
+            && params.offer_expiry <= now.saturating_add(MAX_OFFER_EXPIRY_SECS),
+        LockerError::InvalidOfferTerms
+    );
+    require!(
+        params.maturity > params.offer_expiry,
+        LockerError::InvalidOfferTerms
+    );
+    let final_unlock = escrow.final_unlock_time()?;
+    require!(
+        params.maturity >= 0 && (params.maturity as u64) <= final_unlock,
+        LockerError::MaturityAfterLockEnd
+    );
+    require!(params.floor_bps <= 10_000, LockerError::InvalidOfferTerms);
+    require!(
+        params.floor_cliff_secs >= MIN_FLOOR_CLIFF_SECS,
+        LockerError::InvalidOfferTerms
+    );
+    let remaining = escrow
+        .total_locked()?
+        .safe_sub(escrow.total_claimed_amount)?
+        .safe_sub(escrow.seized_amount)?;
+    require!(remaining > 0, LockerError::InvalidOfferTerms);
+
+    escrow.offer_nonce = escrow.offer_nonce.safe_add(1)?;
+    escrow.principal = params.principal;
+    escrow.repay_amount = params.repay_amount;
+    escrow.maturity = params.maturity;
+    escrow.offer_expiry = params.offer_expiry;
+    escrow.floor_bps = params.floor_bps;
+    escrow.floor_cliff_secs = params.floor_cliff_secs;
+    escrow.lender = Pubkey::default();
+    escrow.funded_at = 0;
+    escrow.repaid = 0;
+    escrow.loan_state = LoanState::Offered as u8;
+
+    let nonce = escrow.offer_nonce;
+    let escrow_key = ctx.accounts.escrow.key();
+    drop(escrow);
+    emit_cpi!(EventOfferPublished {
+        escrow: escrow_key,
+        offer_nonce: nonce,
+        principal: params.principal,
+        repay_amount: params.repay_amount,
+        maturity: params.maturity,
+        offer_expiry: params.offer_expiry,
+        floor_bps: params.floor_bps,
+        floor_cliff_secs: params.floor_cliff_secs,
+    });
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct WithdrawOfferCtx<'info> {
+    #[account(mut)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    #[account(mut, constraint = offer_authority.key() == escrow.load()?.offer_authority @ LockerError::NotPermitToDoThisAction)]
+    pub offer_authority: Signer<'info>,
+}
+
+pub fn handle_withdraw_offer(ctx: Context<WithdrawOfferCtx>) -> Result<()> {
+    let mut escrow = ctx.accounts.escrow.load_mut()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    escrow.require_loan_state(LoanState::Offered)?;
+    let nonce = escrow.offer_nonce;
+    escrow.clear_loan_terms();
+    escrow.loan_state = LoanState::Idle as u8;
+    let escrow_key = ctx.accounts.escrow.key();
+    drop(escrow);
+    emit_cpi!(EventOfferWithdrawn {
+        escrow: escrow_key,
+        offer_nonce: nonce,
+    });
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct FillCtx<'info> {
+    #[account(mut, has_one = recipient)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    #[account(mut)]
+    pub lender: Signer<'info>,
+
+    /// CHECK: receives principal and any stray lamports.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+
+    pub system_program: Program<'info, System>,
+}
+
+pub fn handle_fill(ctx: Context<FillCtx>, expected_nonce: u64) -> Result<()> {
+    let mut escrow = ctx.accounts.escrow.load_mut()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    escrow.require_loan_state(LoanState::Offered)?;
+    let now = Clock::get()?.unix_timestamp;
+    require!(now < escrow.offer_expiry, LockerError::OfferExpired);
+    require!(expected_nonce == escrow.offer_nonce, LockerError::NonceMismatch);
+
+    let principal = escrow.principal;
+    let nonce = escrow.offer_nonce;
+    escrow.lender = ctx.accounts.lender.key();
+    escrow.funded_at = now;
+    escrow.repaid = 0;
+    escrow.loan_state = LoanState::Active as u8;
+    drop(escrow);
+
+    system_program::transfer(
+        CpiContext::new(
+            ctx.accounts.system_program.to_account_info(),
+            Transfer {
+                from: ctx.accounts.lender.to_account_info(),
+                to: ctx.accounts.recipient.to_account_info(),
+            },
+        ),
+        principal,
+    )?;
+
+    // Direct lamport moves come after every CPI: the runtime's balanced-
+    // instruction check fails when a CPI sees the latest balance of an
+    // account whose lamports were mutated while a counterpart account was
+    // not passed along (solana-labs/solana#9711).
+    sweep_spendable(&ctx.accounts.escrow, &ctx.accounts.recipient.to_account_info())?;
+
+    emit_cpi!(EventFilled {
+        escrow: ctx.accounts.escrow.key(),
+        lender: ctx.accounts.lender.key(),
+        principal,
+        offer_nonce: nonce,
+        funded_at: now,
+    });
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct SettleCtx<'info> {
+    #[account(mut, has_one = recipient)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    /// CHECK: recorded lender. Receives the repayment.
+    #[account(mut, constraint = lender.key() == escrow.load()?.lender @ LockerError::NotLender)]
+    pub lender: UncheckedAccount<'info>,
+
+    /// CHECK: receives surplus lamports.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+}
+
+pub fn handle_settle(ctx: Context<SettleCtx>) -> Result<()> {
+    let settled = settle_read(&ctx.accounts.escrow)?;
+    settle_pay(
+        &ctx.accounts.escrow,
+        &ctx.accounts.lender.to_account_info(),
+        &ctx.accounts.recipient.to_account_info(),
+        settled.paid,
+        settled.surplus,
+    )?;
+    emit_cpi!(EventSettled {
+        escrow: ctx.accounts.escrow.key(),
+        amount: settled.paid,
+        repaid: settled.repaid,
+    });
+    if settled.fully_repaid {
+        emit_cpi!(EventRepaid {
+            escrow: ctx.accounts.escrow.key(),
+            offer_nonce: settled.offer_nonce,
+        });
+    }
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct SweepCtx<'info> {
+    #[account(mut, has_one = recipient)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    /// CHECK: receives spendable lamports while the loan is not active.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+}
+
+pub fn handle_sweep(ctx: Context<SweepCtx>) -> Result<()> {
+    let escrow = ctx.accounts.escrow.load()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    require!(
+        escrow.loan_state()? != LoanState::Active,
+        LockerError::WrongLoanState
+    );
+    drop(escrow);
+    let amount = sweep_spendable(&ctx.accounts.escrow, &ctx.accounts.recipient.to_account_info())?;
+    emit_cpi!(EventSwept {
+        escrow: ctx.accounts.escrow.key(),
+        amount,
+    });
+    Ok(())
+}
+
+#[event_cpi]
+#[derive(Accounts)]
+pub struct ClaimDefaultCtx<'info> {
+    #[account(mut, has_one = token_mint, has_one = recipient)]
+    pub escrow: AccountLoader<'info, VestingEscrow>,
+
+    pub token_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        mut,
+        associated_token::mint = token_mint,
+        associated_token::authority = escrow,
+        associated_token::token_program = token_program
+    )]
+    pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(mut, constraint = lender.key() == escrow.load()?.lender @ LockerError::NotLender)]
+    pub lender: Signer<'info>,
+
+    #[account(
+        mut,
+        token::mint = token_mint,
+        token::authority = lender,
+        token::token_program = token_program
+    )]
+    pub lender_token: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// CHECK: surplus repayment returns here.
+    #[account(mut)]
+    pub recipient: UncheckedAccount<'info>,
+
+    pub token_program: Interface<'info, TokenInterface>,
+}
+
+pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
+    // Settle is split so the seizure CPI runs before any direct lamport
+    // move; see the note in handle_fill.
+    let settled = settle_read(&ctx.accounts.escrow)?;
+
+    let mut escrow = ctx.accounts.escrow.load_mut()?;
+    let now = Clock::get()?.unix_timestamp;
+    let past_maturity = now >= escrow.maturity && escrow.repaid < escrow.repay_amount;
+    let behind = escrow.is_behind_floor(now)?;
+    require!(past_maturity || behind, LockerError::NotDelinquent);
+
+    let seizure = escrow.seizure_amount()?;
+    escrow.seized_amount = escrow.seized_amount.safe_add(seizure)?;
+    escrow.loan_state = LoanState::Defaulted as u8;
+    let bump = escrow.escrow_bump;
+    let base = escrow.base;
+    let seized_total = escrow.seized_amount;
+    let repaid = escrow.repaid;
+    drop(escrow);
+
+    if seizure > 0 {
+        let bump_seed = [bump];
+        let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+        token_transfer(
+            &ctx.accounts.token_program,
+            &ctx.accounts.escrow_token,
+            &ctx.accounts.token_mint,
+            &ctx.accounts.lender_token,
+            &ctx.accounts.escrow,
+            seizure,
+            &seeds,
+        )?;
+    }
+
+    settle_pay(
+        &ctx.accounts.escrow,
+        &ctx.accounts.lender.to_account_info(),
+        &ctx.accounts.recipient.to_account_info(),
+        settled.paid,
+        settled.surplus,
+    )?;
+
+    if settled.paid > 0 {
+        emit_cpi!(EventSettled {
+            escrow: ctx.accounts.escrow.key(),
+            amount: settled.paid,
+            repaid,
+        });
+    }
+    emit_cpi!(EventDefaulted {
+        escrow: ctx.accounts.escrow.key(),
+        lender: ctx.accounts.lender.key(),
+        seized_amount: seized_total,
+        repaid,
+    });
+    Ok(())
+}
+
+struct SettleOutcome {
+    paid: u64,
+    surplus: u64,
+    repaid: u64,
+    fully_repaid: bool,
+    offer_nonce: u64,
+}
+
+/// Credits lamports held by the escrow to `repaid` without moving them.
+/// Lamports move in `settle_pay`, which callers run after any CPIs in the
+/// instruction (see the note in handle_fill).
+fn settle_read(escrow_loader: &AccountLoader<'_, VestingEscrow>) -> Result<SettleOutcome> {
+    let rent = Rent::get()?.minimum_balance(escrow_loader.to_account_info().data_len());
+    let balance = escrow_loader.to_account_info().lamports();
+    let spendable = balance.saturating_sub(rent);
+
+    let mut escrow = escrow_loader.load_mut()?;
+    require!(escrow.is_loan_enabled(), LockerError::LoanNotEnabled);
+    escrow.require_loan_state(LoanState::Active)?;
+    let owed = escrow.repay_amount.saturating_sub(escrow.repaid);
+    let paid = spendable.min(owed);
+    let surplus = spendable.saturating_sub(paid);
+    let nonce = escrow.offer_nonce;
+    escrow.repaid = escrow.repaid.safe_add(paid)?;
+    let repaid = escrow.repaid;
+    let fully_repaid = repaid == escrow.repay_amount;
+    if fully_repaid {
+        escrow.clear_loan_terms();
+        escrow.loan_state = LoanState::Idle as u8;
+    }
+    Ok(SettleOutcome {
+        paid,
+        surplus,
+        repaid,
+        fully_repaid,
+        offer_nonce: nonce,
+    })
+}
+
+fn settle_pay<'info>(
+    escrow_loader: &AccountLoader<'info, VestingEscrow>,
+    lender: &AccountInfo<'info>,
+    recipient: &AccountInfo<'info>,
+    paid: u64,
+    surplus: u64,
+) -> Result<()> {
+    move_lamports(&escrow_loader.to_account_info(), lender, paid)?;
+    move_lamports(&escrow_loader.to_account_info(), recipient, surplus)?;
+    Ok(())
+}
+
+fn sweep_spendable<'info>(
+    escrow_loader: &AccountLoader<'info, VestingEscrow>,
+    recipient: &AccountInfo<'info>,
+) -> Result<u64> {
+    let rent = Rent::get()?.minimum_balance(escrow_loader.to_account_info().data_len());
+    let balance = escrow_loader.to_account_info().lamports();
+    let spendable = balance.saturating_sub(rent);
+    move_lamports(&escrow_loader.to_account_info(), recipient, spendable)?;
+    Ok(spendable)
+}
+
+fn move_lamports<'info>(
+    from: &AccountInfo<'info>,
+    to: &AccountInfo<'info>,
+    amount: u64,
+) -> Result<()> {
+    if amount == 0 || from.key() == to.key() {
+        return Ok(());
+    }
+    let mut from_lamports = from.try_borrow_mut_lamports()?;
+    let mut to_lamports = to.try_borrow_mut_lamports()?;
+    **from_lamports = from_lamports
+        .checked_sub(amount)
+        .ok_or(LockerError::MathOverflow)?;
+    **to_lamports = to_lamports
+        .checked_add(amount)
+        .ok_or(LockerError::MathOverflow)?;
+    Ok(())
+}
+
+fn token_transfer<'info>(
+    token_program: &Interface<'info, TokenInterface>,
+    from: &InterfaceAccount<'info, TokenAccount>,
+    mint: &InterfaceAccount<'info, Mint>,
+    to: &InterfaceAccount<'info, TokenAccount>,
+    authority: &AccountLoader<'info, VestingEscrow>,
+    amount: u64,
+    seeds: &[&[u8]; 3],
+) -> Result<()> {
+    let bump = [seeds[2][0]];
+    let signer: [&[u8]; 3] = [seeds[0], seeds[1], &bump];
+    transfer_checked(
+        CpiContext::new_with_signer(
+            token_program.to_account_info(),
+            TransferChecked {
+                from: from.to_account_info(),
+                mint: mint.to_account_info(),
+                to: to.to_account_info(),
+                authority: authority.to_account_info(),
+            },
+            &[&signer],
+        ),
+        amount,
+        mint.decimals,
+    )
+}
+
+fn token_program_flag_of(mint_info: &AccountInfo) -> Result<u8> {
+    use anchor_spl::token::spl_token;
+    use anchor_spl::token_2022::spl_token_2022;
+    match *mint_info.owner {
+        id if id == spl_token::ID => Ok(TokenProgramFlag::UseSplToken as u8),
+        id if id == spl_token_2022::ID => Ok(TokenProgramFlag::UseToken2022 as u8),
+        _ => Err(LockerError::IncorrectTokenProgramId.into()),
+    }
+}

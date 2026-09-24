@@ -1,0 +1,841 @@
+import * as anchor from "@coral-xyz/anchor";
+import { BN, Wallet, web3 } from "@coral-xyz/anchor";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountIdempotent,
+  createInitializeMint2Instruction,
+  createInitializePermanentDelegateInstruction,
+  createMint,
+  ExtensionType,
+  getAccount,
+  getAssociatedTokenAddressSync,
+  getMintLen,
+  mintTo,
+  TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
+import { sha256 } from "js-sha256";
+import { assert } from "chai";
+import { createAndFundWallet, sleep } from "./common";
+import { createLockerProgram } from "./locker_utils";
+import {
+  sendAndConfirmTransaction,
+  SystemProgram,
+  Transaction,
+} from "@solana/web3.js";
+
+const provider = anchor.AnchorProvider.env();
+provider.opts.commitment = "confirmed";
+
+const PROGRAM_ID = new web3.PublicKey(
+  "Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek"
+);
+
+function u64(n: number | BN): Buffer {
+  return Buffer.from(new BN(n).toArray("le", 8));
+}
+
+function scheduleHash(
+  recipient: web3.PublicKey,
+  mint: web3.PublicKey,
+  start: BN,
+  cliff: BN,
+  frequency: BN,
+  cliffAmount: BN,
+  perPeriod: BN,
+  periods: BN,
+  authority: web3.PublicKey
+): Buffer {
+  const bytes = Buffer.concat([
+    recipient.toBuffer(),
+    mint.toBuffer(),
+    u64(start),
+    u64(cliff),
+    u64(frequency),
+    u64(cliffAmount),
+    u64(perPeriod),
+    u64(periods),
+    authority.toBuffer(),
+  ]);
+  return Buffer.from(sha256.array(bytes));
+}
+
+describe("loan", () => {
+  const program = createLockerProgram();
+  let payer: web3.Keypair;
+  let recipient: web3.Keypair;
+  let lender: web3.Keypair;
+  let mint: web3.PublicKey;
+  let mintAuthority: web3.Keypair;
+  let recipientToken: web3.PublicKey;
+
+  const cliffAmount = new BN(200_000);
+  const perPeriod = new BN(100_000);
+  const periods = new BN(10);
+  const total = cliffAmount.add(perPeriod.mul(periods));
+
+  before(async () => {
+    payer = (await createAndFundWallet(provider.connection)).keypair;
+    recipient = (await createAndFundWallet(provider.connection)).keypair;
+    lender = (await createAndFundWallet(provider.connection)).keypair;
+    mintAuthority = web3.Keypair.generate();
+    const mintKey = web3.Keypair.generate();
+    mint = mintKey.publicKey;
+
+    const lamports = await provider.connection.getMinimumBalanceForRentExemption(82);
+    const tx = new Transaction().add(
+      SystemProgram.createAccount({
+        fromPubkey: payer.publicKey,
+        newAccountPubkey: mint,
+        space: 82,
+        lamports,
+        programId: TOKEN_PROGRAM_ID,
+      }),
+      createInitializeMint2Instruction(mint, 6, mintAuthority.publicKey, null, TOKEN_PROGRAM_ID)
+    );
+    await sendAndConfirmTransaction(provider.connection, tx, [payer, mintKey]);
+    recipientToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      recipient.publicKey
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      mint,
+      recipientToken,
+      mintAuthority,
+      BigInt(total.add(new BN(5)).toString())
+    );
+  });
+
+  it("funds with excess refunded, lends SOL, and returns to idle when repaid", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const start = new BN(now);
+    const cliff = new BN(now + 40 * 24 * 60 * 60);
+    const frequency = new BN(24 * 60 * 60);
+    const authority = recipient.publicKey;
+    const hash = scheduleHash(
+      recipient.publicKey,
+      mint,
+      start,
+      cliff,
+      frequency,
+      cliffAmount,
+      perPeriod,
+      periods,
+      authority
+    );
+    const [base] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("base"), recipient.publicKey.toBuffer(), mint.toBuffer(), hash],
+      PROGRAM_ID
+    );
+    const [escrow] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("escrow"), base.toBuffer()],
+      PROGRAM_ID
+    );
+    const escrowToken = getAssociatedTokenAddressSync(mint, escrow, true);
+
+    await program.methods
+      .openLock({
+        vestingStartTime: start,
+        cliffTime: cliff,
+        frequency,
+        cliffUnlockAmount: cliffAmount,
+        amountPerPeriod: perPeriod,
+        numberOfPeriod: periods,
+        offerAuthority: authority,
+      })
+      .accounts({
+        payer: payer.publicKey,
+        base,
+        escrow,
+        tokenMint: mint,
+        escrowToken,
+        recipient: recipient.publicKey,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([payer])
+      .rpc();
+
+    const extra = 5;
+    await mintTo(
+      provider.connection,
+      payer,
+      mint,
+      escrowToken,
+      mintAuthority,
+      BigInt(total.addn(extra).toString())
+    );
+
+    const before = await getAccount(provider.connection, recipientToken);
+    await program.methods
+      .confirmLock()
+      .accounts({
+        escrow,
+        tokenMint: mint,
+        escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
+    const after = await getAccount(provider.connection, recipientToken);
+    assert.equal(Number(after.amount - before.amount), extra);
+
+    const vault = await getAccount(provider.connection, escrowToken);
+    assert.equal(vault.amount.toString(), total.toString());
+
+    try {
+      await program.methods
+        .cancelUnfunded()
+        .accounts({
+          escrow,
+          tokenMint: mint,
+          escrowToken,
+          recipient: recipient.publicKey,
+          recipientToken,
+          tokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .rpc();
+      assert.fail("idle lock must not cancel");
+    } catch (err) {
+      assert.include(String(err), "WrongLoanState");
+    }
+
+    const expiry = new BN(now + 60);
+    const maturity = new BN(now + 10 * 24 * 60 * 60);
+    await program.methods
+      .publishOffer({
+        principal: new BN(1_000_000),
+        repayAmount: new BN(1_100_000),
+        maturity,
+        offerExpiry: expiry,
+        floorBps: 5_000,
+        floorCliffSecs: new BN(2),
+      })
+      .accounts({
+        escrow,
+        offerAuthority: recipient.publicKey,
+      })
+      .signers([recipient])
+      .rpc();
+
+    const stray = 25_000;
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: lender.publicKey,
+          toPubkey: escrow,
+          lamports: stray,
+        })
+      ),
+      [lender]
+    );
+    const recipientBeforeFill = await provider.connection.getBalance(recipient.publicKey);
+
+    await program.methods
+      .fill(new BN(1))
+      .accounts({
+        escrow,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([lender])
+      .rpc();
+
+    const recipientAfterFill = await provider.connection.getBalance(recipient.publicKey);
+    assert.equal(recipientAfterFill - recipientBeforeFill, 1_000_000 + stray);
+
+    try {
+      await program.methods
+        .fill(new BN(1))
+        .accounts({
+          escrow,
+          lender: lender.publicKey,
+          recipient: recipient.publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([lender])
+        .rpc();
+      assert.fail("second fill must fail");
+    } catch (err) {
+      assert.include(String(err), "WrongLoanState");
+    }
+
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: recipient.publicKey,
+          toPubkey: escrow,
+          lamports: 1_100_000 + 7,
+        })
+      ),
+      [recipient]
+    );
+
+    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    await program.methods
+      .settle()
+      .accounts({
+        escrow,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+      })
+      .rpc();
+    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
+    assert.equal(lenderAfter - lenderBefore, 1_100_000);
+
+    const state = await program.account.vestingEscrow.fetch(escrow);
+    assert.equal(state.loanState, 0);
+  });
+
+  const DAY = 24 * 60 * 60;
+
+  interface LockCtx {
+    base: web3.PublicKey;
+    escrow: web3.PublicKey;
+    escrowToken: web3.PublicKey;
+  }
+
+  // salt shifts the schedule so every test gets a unique base PDA.
+  async function openLockWith(
+    mintKey: web3.PublicKey,
+    tokenProgram: web3.PublicKey,
+    salt: number
+  ): Promise<LockCtx> {
+    const now = Math.floor(Date.now() / 1000);
+    const start = new BN(now + salt);
+    const cliff = new BN(now + salt + 40 * DAY);
+    const authority = recipient.publicKey;
+    const hash = scheduleHash(
+      recipient.publicKey,
+      mintKey,
+      start,
+      cliff,
+      new BN(DAY),
+      cliffAmount,
+      perPeriod,
+      periods,
+      authority
+    );
+    const [base] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("base"), recipient.publicKey.toBuffer(), mintKey.toBuffer(), hash],
+      PROGRAM_ID
+    );
+    const [escrow] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("escrow"), base.toBuffer()],
+      PROGRAM_ID
+    );
+    const escrowToken = getAssociatedTokenAddressSync(mintKey, escrow, true, tokenProgram);
+
+    await program.methods
+      .openLock({
+        vestingStartTime: start,
+        cliffTime: cliff,
+        frequency: new BN(DAY),
+        cliffUnlockAmount: cliffAmount,
+        amountPerPeriod: perPeriod,
+        numberOfPeriod: periods,
+        offerAuthority: authority,
+      })
+      .accounts({
+        payer: payer.publicKey,
+        base,
+        escrow,
+        tokenMint: mintKey,
+        escrowToken,
+        recipient: recipient.publicKey,
+        tokenProgram,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([payer])
+      .rpc();
+    return { base, escrow, escrowToken };
+  }
+
+  async function fundAndConfirm(
+    lock: LockCtx,
+    mintKey: web3.PublicKey,
+    tokenProgram: web3.PublicKey,
+    recipToken: web3.PublicKey
+  ) {
+    await mintTo(
+      provider.connection,
+      payer,
+      mintKey,
+      lock.escrowToken,
+      mintAuthority,
+      BigInt(total.toString()),
+      [],
+      undefined,
+      tokenProgram
+    );
+    await program.methods
+      .confirmLock()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mintKey,
+        escrowToken: lock.escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken: recipToken,
+        tokenProgram,
+      })
+      .rpc();
+  }
+
+  async function publishDefault(
+    escrow: web3.PublicKey,
+    opts: { expiry?: BN; maturity?: BN; floorCliffSecs?: BN } = {}
+  ) {
+    const now = Math.floor(Date.now() / 1000);
+    await program.methods
+      .publishOffer({
+        principal: new BN(1_000_000),
+        repayAmount: new BN(1_100_000),
+        maturity: opts.maturity ?? new BN(now + 10 * DAY),
+        offerExpiry: opts.expiry ?? new BN(now + 60),
+        floorBps: 5_000,
+        floorCliffSecs: opts.floorCliffSecs ?? new BN(2),
+      })
+      .accounts({ escrow, offerAuthority: recipient.publicKey })
+      .signers([recipient])
+      .rpc();
+  }
+
+  async function fill(escrow: web3.PublicKey, nonce: number) {
+    await program.methods
+      .fill(new BN(nonce))
+      .accounts({
+        escrow,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([lender])
+      .rpc();
+  }
+
+  async function claimDefault(
+    lock: LockCtx,
+    mintKey: web3.PublicKey,
+    tokenProgram: web3.PublicKey,
+    lenderKey: web3.Keypair,
+    lenderToken: web3.PublicKey
+  ) {
+    await program.methods
+      .claimDefault()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mintKey,
+        escrowToken: lock.escrowToken,
+        lender: lenderKey.publicKey,
+        lenderToken,
+        recipient: recipient.publicKey,
+        tokenProgram,
+      })
+      .signers([lenderKey])
+      .rpc();
+  }
+
+  it("returns vault tokens to the recipient on cancel while unfunded", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1);
+    await mintTo(
+      provider.connection,
+      payer,
+      mint,
+      lock.escrowToken,
+      mintAuthority,
+      BigInt(123_456)
+    );
+
+    const before = await getAccount(provider.connection, recipientToken);
+    await program.methods
+      .cancelUnfunded()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mint,
+        escrowToken: lock.escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
+    const after = await getAccount(provider.connection, recipientToken);
+    assert.equal(Number(after.amount - before.amount), 123_456);
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
+  });
+
+  it("rejects a stale fill nonce and bumps the nonce on re-publish", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 2);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    await publishDefault(lock.escrow);
+
+    try {
+      await fill(lock.escrow, 2);
+      assert.fail("stale nonce must fail");
+    } catch (err) {
+      assert.include(String(err), "NonceMismatch");
+    }
+
+    await program.methods
+      .withdrawOffer()
+      .accounts({ escrow: lock.escrow, offerAuthority: recipient.publicKey })
+      .signers([recipient])
+      .rpc();
+    await publishDefault(lock.escrow);
+
+    try {
+      await fill(lock.escrow, 1);
+      assert.fail("nonce from a withdrawn offer must fail");
+    } catch (err) {
+      assert.include(String(err), "NonceMismatch");
+    }
+
+    await fill(lock.escrow, 2);
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 2);
+  });
+
+  it("rejects fill after offer expiry and allows re-publish once expired", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 3);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    const now = Math.floor(Date.now() / 1000);
+    await publishDefault(lock.escrow, { expiry: new BN(now + 3) });
+
+    try {
+      await publishDefault(lock.escrow);
+      assert.fail("re-publish over a live offer must fail");
+    } catch (err) {
+      assert.include(String(err), "WrongLoanState");
+    }
+
+    await sleep(4_000);
+    try {
+      await fill(lock.escrow, 1);
+      assert.fail("expired offer must not fill");
+    } catch (err) {
+      assert.include(String(err), "OfferExpired");
+    }
+
+    await publishDefault(lock.escrow);
+    await fill(lock.escrow, 2);
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 2);
+  });
+
+  it("rejects publish and withdraw from a non-authority signer", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 4);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      await program.methods
+        .publishOffer({
+          principal: new BN(1_000_000),
+          repayAmount: new BN(1_100_000),
+          maturity: new BN(now + 10 * DAY),
+          offerExpiry: new BN(now + 60),
+          floorBps: 5_000,
+          floorCliffSecs: new BN(2),
+        })
+        .accounts({ escrow: lock.escrow, offerAuthority: lender.publicKey })
+        .signers([lender])
+        .rpc();
+      assert.fail("non-authority publish must fail");
+    } catch (err) {
+      assert.include(String(err), "NotPermitToDoThisAction");
+    }
+
+    await publishDefault(lock.escrow);
+    try {
+      await program.methods
+        .withdrawOffer()
+        .accounts({ escrow: lock.escrow, offerAuthority: lender.publicKey })
+        .signers([lender])
+        .rpc();
+      assert.fail("non-authority withdraw must fail");
+    } catch (err) {
+      assert.include(String(err), "NotPermitToDoThisAction");
+    }
+
+    await program.methods
+      .withdrawOffer()
+      .accounts({ escrow: lock.escrow, offerAuthority: recipient.publicKey })
+      .signers([recipient])
+      .rpc();
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 0);
+  });
+
+  it("rejects claim_default before the floor cliff and seizes everything after it", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 5);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    await publishDefault(lock.escrow, { floorCliffSecs: new BN(4) });
+    await fill(lock.escrow, 1);
+
+    const lenderToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      lender.publicKey
+    );
+
+    try {
+      await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
+      assert.fail("not delinquent yet");
+    } catch (err) {
+      assert.include(String(err), "NotDelinquent");
+    }
+
+    try {
+      await claimDefault(lock, mint, TOKEN_PROGRAM_ID, recipient, recipientToken);
+      assert.fail("non-lender must not default the loan");
+    } catch (err) {
+      assert.include(String(err), "NotLender");
+    }
+
+    await sleep(5_500);
+    await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
+
+    const lenderAccount = await getAccount(provider.connection, lenderToken);
+    assert.equal(lenderAccount.amount.toString(), total.toString());
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 3);
+    assert.equal(state.seizedAmount.toString(), total.toString());
+  });
+
+  it("settles a partial repayment then seizes the exact proportional remainder", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 6);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    // Half repaid keeps the payer ahead of the floor pace, so delinquency
+    // comes from the short maturity instead.
+    const now = Math.floor(Date.now() / 1000);
+    await publishDefault(lock.escrow, {
+      expiry: new BN(now + 5),
+      maturity: new BN(now + 8),
+    });
+    await fill(lock.escrow, 1);
+
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: recipient.publicKey,
+          toPubkey: lock.escrow,
+          lamports: 550_000,
+        })
+      ),
+      [recipient]
+    );
+
+    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    await program.methods
+      .settle()
+      .accounts({
+        escrow: lock.escrow,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+      })
+      .rpc();
+    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
+    assert.equal(lenderAfter - lenderBefore, 550_000);
+
+    let state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 2);
+    assert.equal(state.repaid.toString(), "550000");
+
+    await sleep(9_500);
+    const lenderToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      lender.publicKey
+    );
+    const tokensBefore = (await getAccount(provider.connection, lenderToken)).amount;
+    await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
+
+    // floor(1_200_000 * (1_100_000 - 550_000) / 1_100_000) = 600_000 exactly
+    const tokensAfter = (await getAccount(provider.connection, lenderToken)).amount;
+    assert.equal((tokensAfter - tokensBefore).toString(), "600000");
+    state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 3);
+    assert.equal(state.seizedAmount.toString(), "600000");
+  });
+
+  it("pays an unsettled repayment and seizes collateral in one claim_default", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 10);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    const now = Math.floor(Date.now() / 1000);
+    await publishDefault(lock.escrow, {
+      expiry: new BN(now + 5),
+      maturity: new BN(now + 8),
+    });
+    await fill(lock.escrow, 1);
+
+    // Repay half, but let claim_default run the settle itself.
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: recipient.publicKey,
+          toPubkey: lock.escrow,
+          lamports: 550_000,
+        })
+      ),
+      [recipient]
+    );
+
+    await sleep(9_500);
+    const lenderToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      lender.publicKey
+    );
+    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    const tokensBefore = (await getAccount(provider.connection, lenderToken)).amount;
+    await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender, lenderToken);
+    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
+
+    // Repayment lamports and seized collateral land in one instruction.
+    assert.isAtLeast(lenderAfter - lenderBefore, 550_000 - 10_000);
+    const tokensAfter = (await getAccount(provider.connection, lenderToken)).amount;
+    assert.equal((tokensAfter - tokensBefore).toString(), "600000");
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 3);
+    assert.equal(state.repaid.toString(), "550000");
+    assert.equal(state.seizedAmount.toString(), "600000");
+  });
+
+  it("supports a token-2022 loan lock end to end", async () => {
+    const mint2022 = await createMint(
+      provider.connection,
+      payer,
+      mintAuthority.publicKey,
+      null,
+      6,
+      web3.Keypair.generate(),
+      undefined,
+      TOKEN_2022_PROGRAM_ID
+    );
+    const lock = await openLockWith(mint2022, TOKEN_2022_PROGRAM_ID, 7);
+    const recipientToken2022 = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint2022,
+      recipient.publicKey,
+      {},
+      TOKEN_2022_PROGRAM_ID
+    );
+    await fundAndConfirm(lock, mint2022, TOKEN_2022_PROGRAM_ID, recipientToken2022);
+    await publishDefault(lock.escrow);
+
+    const recipientBefore = await provider.connection.getBalance(recipient.publicKey);
+    await fill(lock.escrow, 1);
+    const recipientAfter = await provider.connection.getBalance(recipient.publicKey);
+    assert.equal(recipientAfter - recipientBefore, 1_000_000);
+
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: recipient.publicKey,
+          toPubkey: lock.escrow,
+          lamports: 1_100_000,
+        })
+      ),
+      [recipient]
+    );
+    const lenderBefore = await provider.connection.getBalance(lender.publicKey);
+    await program.methods
+      .settle()
+      .accounts({
+        escrow: lock.escrow,
+        lender: lender.publicKey,
+        recipient: recipient.publicKey,
+      })
+      .rpc();
+    const lenderAfter = await provider.connection.getBalance(lender.publicKey);
+    assert.equal(lenderAfter - lenderBefore, 1_100_000);
+
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 0);
+    assert.equal(state.tokenProgramFlag, 1);
+  });
+
+  it("rejects mints with a permanent delegate or a freeze authority", async () => {
+    const delegateMint = web3.Keypair.generate();
+    const mintLen = getMintLen([ExtensionType.PermanentDelegate]);
+    const lamports = await provider.connection.getMinimumBalanceForRentExemption(mintLen);
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: payer.publicKey,
+          newAccountPubkey: delegateMint.publicKey,
+          space: mintLen,
+          lamports,
+          programId: TOKEN_2022_PROGRAM_ID,
+        }),
+        createInitializePermanentDelegateInstruction(
+          delegateMint.publicKey,
+          payer.publicKey,
+          TOKEN_2022_PROGRAM_ID
+        ),
+        createInitializeMint2Instruction(
+          delegateMint.publicKey,
+          6,
+          mintAuthority.publicKey,
+          null,
+          TOKEN_2022_PROGRAM_ID
+        )
+      ),
+      [payer, delegateMint]
+    );
+
+    try {
+      await openLockWith(delegateMint.publicKey, TOKEN_2022_PROGRAM_ID, 8);
+      assert.fail("permanent delegate mint must be rejected");
+    } catch (err) {
+      assert.include(String(err), "UnsupportedMintExtension");
+    }
+
+    const freezeMint = web3.Keypair.generate();
+    const freezeLamports = await provider.connection.getMinimumBalanceForRentExemption(82);
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: payer.publicKey,
+          newAccountPubkey: freezeMint.publicKey,
+          space: 82,
+          lamports: freezeLamports,
+          programId: TOKEN_PROGRAM_ID,
+        }),
+        createInitializeMint2Instruction(
+          freezeMint.publicKey,
+          6,
+          mintAuthority.publicKey,
+          payer.publicKey,
+          TOKEN_PROGRAM_ID
+        )
+      ),
+      [payer, freezeMint]
+    );
+
+    try {
+      await openLockWith(freezeMint.publicKey, TOKEN_PROGRAM_ID, 9);
+      assert.fail("freeze authority mint must be rejected");
+    } catch (err) {
+      assert.include(String(err), "UnsupportedMintExtension");
+    }
+  });
+});
