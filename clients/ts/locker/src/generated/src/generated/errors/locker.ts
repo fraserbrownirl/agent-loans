@@ -94,6 +94,8 @@ export const LOCKER_ERROR__LOAN_NOT_ENABLED = 0x1795; // 6037
 export const LOCKER_ERROR__INVALID_LOAN_MINT = 0x1796; // 6038
 /** EscrowLoanTokenNotEmpty: Escrow loan token account is not empty; sweep it first */
 export const LOCKER_ERROR__ESCROW_LOAN_TOKEN_NOT_EMPTY = 0x1797; // 6039
+/** MissingRecipientSignature: Vault already holds funds; the recipient must sign to bind them */
+export const LOCKER_ERROR__MISSING_RECIPIENT_SIGNATURE = 0x1798; // 6040
 
 export type LockerError =
   | typeof LOCKER_ERROR__ALREADY_CANCELLED
@@ -125,6 +127,7 @@ export type LockerError =
   | typeof LOCKER_ERROR__LOAN_NOT_ENABLED
   | typeof LOCKER_ERROR__MATH_OVERFLOW
   | typeof LOCKER_ERROR__MATURITY_AFTER_LOCK_END
+  | typeof LOCKER_ERROR__MISSING_RECIPIENT_SIGNATURE
   | typeof LOCKER_ERROR__NONCE_MISMATCH
   | typeof LOCKER_ERROR__NOT_DELINQUENT
   | typeof LOCKER_ERROR__NOT_LENDER
@@ -169,6 +172,7 @@ if (process.env["NODE_ENV"] !== "production") {
     [LOCKER_ERROR__LOAN_NOT_ENABLED]: `This escrow is not a loan lock`,
     [LOCKER_ERROR__MATH_OVERFLOW]: `Math operation overflow`,
     [LOCKER_ERROR__MATURITY_AFTER_LOCK_END]: `Maturity is after the lock's final unlock`,
+    [LOCKER_ERROR__MISSING_RECIPIENT_SIGNATURE]: `Vault already holds funds; the recipient must sign to bind them`,
     [LOCKER_ERROR__NONCE_MISMATCH]: `Offer nonce does not match`,
     [LOCKER_ERROR__NOT_DELINQUENT]: `Loan is not delinquent`,
     [LOCKER_ERROR__NOT_LENDER]: `Signer is not the recorded lender`,

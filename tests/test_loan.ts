@@ -432,19 +432,35 @@ describe("loan", () => {
     escrowToken: web3.PublicKey;
   }
 
-  // salt shifts the schedule so every test gets a unique base PDA.
-  // fixedStart pins the schedule so a test can re-open the exact same lock.
+  // Schedule uniqueness comes from a monotonic counter, never the clock
+  // (audit R5: now + salt collided whenever the elapsed time between two
+  // tests equalled their salt difference — 2 of 3 clean runs went red on a
+  // good product). Every base is now + seq*1000; 1000s exceeds both any
+  // salt (<=20) and any realistic elapsed time between two open_lock calls,
+  // so no two schedules in a run can share a PDA. All bases stay < 1 day in
+  // the future, i.e. pre-first-vesting-period, matching prior semantics.
+  let scheduleSeq = 0;
+  function nextScheduleBase(): number {
+    return Math.floor(Date.now() / 1000) + ++scheduleSeq * 1000;
+  }
+
+  // salt shifts the schedule within a test's window; the counter base keeps
+  // tests apart. fixedStart pins the schedule so a test can re-open the
+  // exact same lock. extraSigners sign alongside the payer (e.g. the
+  // recipient, required when open_lock attaches a vault that already holds
+  // a balance — R2).
   async function openLockWith(
     mintKey: web3.PublicKey,
     tokenProgram: web3.PublicKey,
     salt: number,
     bounds: OfferBounds = DEFAULT_BOUNDS,
     loan: { mint: web3.PublicKey; program: web3.PublicKey } | null = null,
-    fixedStart: number | null = null
+    fixedStart: number | null = null,
+    extraSigners: web3.Keypair[] = []
   ): Promise<LockCtx> {
     const loanMintKey = loan?.mint ?? loanMint;
     const loanProgram = loan?.program ?? TOKEN_PROGRAM_ID;
-    const now = fixedStart ?? Math.floor(Date.now() / 1000);
+    const now = fixedStart ?? nextScheduleBase();
     const start = new BN(now + salt);
     const cliff = new BN(now + salt + 40 * DAY);
     const authority = recipient.publicKey;
@@ -470,7 +486,7 @@ describe("loan", () => {
     );
     const escrowToken = getAssociatedTokenAddressSync(mintKey, escrow, true, tokenProgram);
 
-    await program.methods
+    const ix = await program.methods
       .openLock({
         vestingStartTime: start,
         cliffTime: cliff,
@@ -495,8 +511,20 @@ describe("loan", () => {
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
-      .signers([payer])
-      .rpc();
+      .instruction();
+    // The IDL marks recipient signer:false (the common path needs no
+    // signature); a conditional signer (R2: recipient signs when the vault
+    // already holds funds) is flipped into the message's signer set here —
+    // anchor-ts's .signers() alone cannot sign for an account the IDL does
+    // not mark as a signer.
+    for (const key of ix.keys) {
+      if (extraSigners.some((s) => s.publicKey.equals(key.pubkey))) key.isSigner = true;
+    }
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(ix),
+      [payer, ...extraSigners]
+    );
     return { base, escrow, escrowToken };
   }
 
@@ -685,7 +713,7 @@ describe("loan", () => {
   });
 
   it("returns vault tokens to the recipient on cancel while unfunded", async () => {
-    const fixedStart = Math.floor(Date.now() / 1000);
+    const fixedStart = nextScheduleBase();
     const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
     await mintTo(
       provider.connection,
@@ -727,7 +755,7 @@ describe("loan", () => {
   });
 
   it("cancel_unfunded rejects anyone but the recipient", async () => {
-    const fixedStart = Math.floor(Date.now() / 1000);
+    const fixedStart = nextScheduleBase();
     const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
     const stranger = (await createAndFundWallet(provider.connection)).keypair;
 
@@ -790,7 +818,7 @@ describe("loan", () => {
   });
 
   it("recovers funding that lands after a cancel when the schedule re-opens", async () => {
-    const fixedStart = Math.floor(Date.now() / 1000);
+    const fixedStart = nextScheduleBase();
     const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
 
     // The recipient cancels their own unfunded lock (signed — N1).
@@ -838,9 +866,10 @@ describe("loan", () => {
 
     // Re-opening the identical schedule re-attaches the orphaned vault:
     // the re-created escrow PDA is its authority, so the balance becomes
-    // this lock's collateral. Pre-fix this open_lock failed at init and
-    // the deposit was stranded under a dead PDA.
-    const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
+    // this lock's collateral. Pre-N1-fix this open_lock failed at init and
+    // the deposit was stranded under a dead PDA. The vault already holds
+    // funds, so binding them needs the recipient's signature (R2).
+    const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart, [recipient]);
     assert.equal(reopened.escrow.toBase58(), lock.escrow.toBase58());
     const vault = await getAccount(provider.connection, lock.escrowToken);
     assert.equal(vault.amount.toString(), total.toString());
@@ -861,12 +890,121 @@ describe("loan", () => {
     assert.equal((s as any).loanState, 0); // Idle
   });
 
+  it("rejects a stranger re-opening a cancelled schedule over a late deposit", async () => {
+    // Audit R2, case F: the recipient cancels; their in-flight funding
+    // lands into the dead PDA's ATA; a stranger re-opens the identical
+    // schedule (paying the rent, becoming creator) and the crank confirms —
+    // the recipient's withdrawn tokens are re-locked for the full term.
+    // Binding a pre-existing balance now needs the recipient's signature.
+    const fixedStart = nextScheduleBase();
+    const salt = 1;
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, salt, DEFAULT_BOUNDS, null, fixedStart);
+
+    await program.methods
+      .cancelUnfunded()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mint,
+        escrowToken: lock.escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(lock.escrow),
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([recipient])
+      .rpc();
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
+
+    // The late deposit lands, re-creating the orphaned vault ATA.
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        createAssociatedTokenAccountInstruction(
+          payer.publicKey,
+          lock.escrowToken,
+          lock.escrow,
+          mint
+        )
+      ),
+      [payer]
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      mint,
+      lock.escrowToken,
+      mintAuthority,
+      BigInt(total.toString())
+    );
+
+    // The stranger derives the (public) schedule and re-opens it, paying
+    // their own rent. Same params as the original open, so the same PDA.
+    const stranger = (await createAndFundWallet(provider.connection)).keypair;
+    const start = new BN(fixedStart + salt);
+    const cliff = new BN(fixedStart + salt + 40 * DAY);
+    const hash = scheduleHash(
+      recipient.publicKey, mint, start, cliff, new BN(DAY),
+      cliffAmount, perPeriod, periods, recipient.publicKey, DEFAULT_BOUNDS
+    );
+    const [base] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("base"), recipient.publicKey.toBuffer(), mint.toBuffer(), hash],
+      PROGRAM_ID
+    );
+    const [escrow] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("escrow"), base.toBuffer()],
+      PROGRAM_ID
+    );
+    assert.equal(escrow.toBase58(), lock.escrow.toBase58());
+    try {
+      await program.methods
+        .openLock({
+          vestingStartTime: start,
+          cliffTime: cliff,
+          frequency: new BN(DAY),
+          cliffUnlockAmount: cliffAmount,
+          amountPerPeriod: perPeriod,
+          numberOfPeriod: periods,
+          offerAuthority: recipient.publicKey,
+          ...DEFAULT_BOUNDS,
+        })
+        .accounts({
+          payer: stranger.publicKey,
+          base,
+          escrow,
+          tokenMint: mint,
+          escrowToken: lock.escrowToken,
+          recipient: recipient.publicKey,
+          loanMint,
+          escrowLoanToken: escrowLoanToken(escrow),
+          loanTokenProgram: TOKEN_PROGRAM_ID,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([stranger])
+        .rpc();
+      assert.fail("stranger re-open over a funded orphan vault must fail");
+    } catch (err) {
+      assert.include(String(err), "MissingRecipientSignature");
+    }
+    // The schedule is still dead: the stranger's re-open left nothing.
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
+
+    // The recipient can still re-open and recover the deposit themselves.
+    const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, salt, DEFAULT_BOUNDS, null, fixedStart, [recipient]);
+    assert.equal(reopened.escrow.toBase58(), lock.escrow.toBase58());
+    const vault = await getAccount(provider.connection, lock.escrowToken);
+    assert.equal(vault.amount.toString(), total.toString());
+  });
+
   it("opens a lock whose vault and loan ATAs were pre-created", async () => {
     // A griefer derives the schedule from public /prepare output and
     // creates both ATAs BEFORE open_lock. Pre-fix the vault init failed
     // and the schedule was bricked; init_if_needed makes the pre-created
     // accounts attach instead.
-    const fixedStart = Math.floor(Date.now() / 1000);
+    const fixedStart = nextScheduleBase();
     const salt = 7;
     const start = new BN(fixedStart + salt);
     const cliff = new BN(fixedStart + salt + 40 * DAY);

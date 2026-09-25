@@ -3126,7 +3126,11 @@
           }
         },
         {
-          "name": "recipient"
+          "name": "recipient",
+          "docs": [
+            "instruction attaches already holds a balance — binding pre-existing",
+            "funds as collateral needs the fund owner's consent (audit R2)."
+          ]
         },
         {
           "name": "loan_mint",
@@ -4413,6 +4417,11 @@
       "code": 6039,
       "name": "EscrowLoanTokenNotEmpty",
       "msg": "Escrow loan token account is not empty; sweep it first"
+    },
+    {
+      "code": 6040,
+      "name": "MissingRecipientSignature",
+      "msg": "Vault already holds funds; the recipient must sign to bind them"
     }
   ],
   "types": [

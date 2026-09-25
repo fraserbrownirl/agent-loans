@@ -1,36 +1,31 @@
 #!/usr/bin/env node
 /**
  * The anchor test gate. Runs ts-mocha exactly as `npm run test:ts` always
- * has, then performs the count check mechanically: the number of `it(...)`
- * blocks declared in the test files must equal the number mocha reports
- * executing. A test that is declared but never runs (e.g. an `it()` nested
- * inside another `it()` — mocha registers it after the run list is fixed)
- * leaves every gate green while coverage silently shrinks.
+ * has, with --forbid-pending / --forbid-only so a skip or .only turns the
+ * gate red instead of passing silently — "executed" means ran and passed;
+ * pending is not executed (audit R3: describe.skip around two failing
+ * tests left the suite green at "69/69").
  *
- * Exit code: mocha's own when non-zero; 1 when the counts disagree.
+ * The count check is mechanical and derives BOTH sides from mocha's own
+ * registry, never from a regex over source (a regex miscounts it.skip /
+ * xit, loop-generated tests and block comments, and a gate that goes red
+ * on good tests gets edited instead of the test). tests/gate-reporter.cjs
+ * walks the suite tree at end-of-run — which includes tests registered
+ * late, e.g. an it() nested inside another it() that mocha then never
+ * executes — and prints a gate:registry marker compared here against the
+ * executed count.
+ *
+ * Exit code: mocha's own when non-zero; 1 when the registry marker is
+ * missing, no tests were registered, or the counts disagree.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-
-const GLOBS = ["tests", "tests/test_v2", "tests/test_root_escrow"];
-
-function declaredCount() {
-  let n = 0;
-  for (const dir of GLOBS) {
-    for (const file of readdirSync(dir)) {
-      if (!/^test_.*\.ts$/.test(file)) continue;
-      const src = readFileSync(join(dir, file), "utf8");
-      const matches = src.match(/^\s*it\(\s*["'`]/gm);
-      n += matches ? matches.length : 0;
-    }
-  }
-  return n;
-}
 
 const args = [
   "-p", "./tsconfig.json",
   "-t", "1000000",
+  "--forbid-pending",
+  "--forbid-only",
+  "--reporter", "tests/gate-reporter.cjs",
   "tests/test_*.ts",
   "tests/test_v2/*.ts",
   "tests/test_root_escrow/*.ts",
@@ -39,6 +34,7 @@ const run = spawnSync("npx", ["ts-mocha", ...args], {
   stdio: ["inherit", "pipe", "inherit"],
   env: process.env,
   encoding: "utf8",
+  maxBuffer: 16 * 1024 * 1024,
 });
 process.stdout.write(run.stdout ?? "");
 
@@ -50,17 +46,24 @@ if (run.status !== 0) {
   process.exit(run.status ?? 1);
 }
 
-const passing = Number(run.stdout.match(/(\d+) passing/)?.[1] ?? -1);
-const pending = Number(run.stdout.match(/(\d+) pending/)?.[1] ?? 0);
-const declared = declaredCount();
-const executed = passing + pending;
+const marker = run.stdout.match(/^gate:registry (\{.+\})$/m);
+if (!marker) {
+  console.error("gate: registry marker missing — the gate reporter did not run");
+  process.exit(1);
+}
+const registry = JSON.parse(marker[1]);
+const executed = registry.passes + registry.failures + registry.pending;
 
-if (declared !== executed) {
+if (registry.registered === 0) {
+  console.error("gate: mocha registered ZERO tests — discovery is broken");
+  process.exit(1);
+}
+if (registry.registered !== executed) {
   console.error(
-    `\ngate: TEST COUNT MISMATCH — ${declared} it() blocks declared in test files, ` +
-      `but mocha executed ${executed}. A test is declared but never runs ` +
-      `(commonly an it() nested inside another it()).`
+    `\ngate: TEST COUNT MISMATCH — ${registry.registered} tests registered in ` +
+      `mocha's suite tree, but only ${executed} executed. A test is registered ` +
+      `but never runs (commonly an it() nested inside another it()).`
   );
   process.exit(1);
 }
-console.log(`\ngate: ${executed}/${declared} declared tests executed`);
+console.log(`\ngate: ${executed}/${registry.registered} registered tests executed`);

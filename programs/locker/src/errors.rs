@@ -122,4 +122,7 @@ pub enum LockerError {
 
     #[msg("Escrow loan token account is not empty; sweep it first")]
     EscrowLoanTokenNotEmpty,
+
+    #[msg("Vault already holds funds; the recipient must sign to bind them")]
+    MissingRecipientSignature,
 }

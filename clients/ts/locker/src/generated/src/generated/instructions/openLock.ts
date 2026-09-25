@@ -249,6 +249,10 @@ export type OpenLockAsyncInput<
    * re-attaches to this lock).
    */
   escrowToken?: TAccountEscrowToken;
+  /**
+   * instruction attaches already holds a balance — binding pre-existing
+   * funds as collateral needs the fund owner's consent (audit R2).
+   */
   recipient: TAccountRecipient;
   /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
   loanMint: TAccountLoanMint;
@@ -650,6 +654,10 @@ export type OpenLockInput<
    * re-attaches to this lock).
    */
   escrowToken: TAccountEscrowToken;
+  /**
+   * instruction attaches already holds a balance — binding pre-existing
+   * funds as collateral needs the fund owner's consent (audit R2).
+   */
   recipient: TAccountRecipient;
   /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
   loanMint: TAccountLoanMint;
@@ -965,6 +973,10 @@ export type ParsedOpenLockInstruction<
      * re-attaches to this lock).
      */
     escrowToken: TAccountMetas[4];
+    /**
+     * instruction attaches already holds a balance — binding pre-existing
+     * funds as collateral needs the fund owner's consent (audit R2).
+     */
     recipient: TAccountMetas[5];
     /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
     loanMint: TAccountMetas[6];

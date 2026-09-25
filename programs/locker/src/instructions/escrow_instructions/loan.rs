@@ -105,7 +105,9 @@ pub struct OpenLockCtx<'info> {
     )]
     pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
 
-    /// CHECK: recorded as the recipient. Does not sign.
+    /// CHECK: recorded as the recipient. Signs only when the vault this
+    /// instruction attaches already holds a balance — binding pre-existing
+    /// funds as collateral needs the fund owner's consent (audit R2).
     pub recipient: UncheckedAccount<'info>,
 
     /// Loan currency mint (USDC). Pinned per build; always classic SPL.
@@ -151,6 +153,20 @@ pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Re
     );
     // A zero cap would silently brick publish_offer for this lock.
     require!(params.max_principal > 0, LockerError::InvalidOfferTerms);
+
+    // Permissionless only while the vault is empty. Attaching a vault that
+    // already holds a balance binds those funds as collateral for the full
+    // term — without this check a stranger could re-open a schedule the
+    // recipient cancelled over the recipient's late deposit, and the crank
+    // would confirm it, overriding the withdrawal (audit R2). The
+    // fresh-vault path stays permissionless: /lock is service-paid on the
+    // agent's behalf.
+    if ctx.accounts.escrow_token.amount > 0 {
+        require!(
+            ctx.accounts.recipient.is_signer,
+            LockerError::MissingRecipientSignature
+        );
+    }
 
     let recipient = ctx.accounts.recipient.key();
     let mint = ctx.accounts.token_mint.key();
