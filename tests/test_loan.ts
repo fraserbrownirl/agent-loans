@@ -431,16 +431,18 @@ describe("loan", () => {
   }
 
   // salt shifts the schedule so every test gets a unique base PDA.
+  // fixedStart pins the schedule so a test can re-open the exact same lock.
   async function openLockWith(
     mintKey: web3.PublicKey,
     tokenProgram: web3.PublicKey,
     salt: number,
     bounds: OfferBounds = DEFAULT_BOUNDS,
-    loan: { mint: web3.PublicKey; program: web3.PublicKey } | null = null
+    loan: { mint: web3.PublicKey; program: web3.PublicKey } | null = null,
+    fixedStart: number | null = null
   ): Promise<LockCtx> {
     const loanMintKey = loan?.mint ?? loanMint;
     const loanProgram = loan?.program ?? TOKEN_PROGRAM_ID;
-    const now = Math.floor(Date.now() / 1000);
+    const now = fixedStart ?? Math.floor(Date.now() / 1000);
     const start = new BN(now + salt);
     const cliff = new BN(now + salt + 40 * DAY);
     const authority = recipient.publicKey;
@@ -681,7 +683,8 @@ describe("loan", () => {
   });
 
   it("returns vault tokens to the recipient on cancel while unfunded", async () => {
-    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1);
+    const fixedStart = Math.floor(Date.now() / 1000);
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
     await mintTo(
       provider.connection,
       payer,
@@ -708,9 +711,16 @@ describe("loan", () => {
       .rpc();
     const after = await getAccount(provider.connection, recipientToken);
     assert.equal(Number(after.amount - before.amount), 123_456);
+    // Terminal paths leave ZERO program-owned accounts behind: escrow,
+    // collateral vault ATA, and loan ATA are all gone (their rent went to
+    // the recipient). An orphaned vault ATA would strand its rent and
+    // brick the schedule — the re-open below is the regression test.
     assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
-    // The loan ATA closed with the escrow.
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrowToken));
     assert.isNull(await provider.connection.getAccountInfo(escrowLoanToken(lock.escrow)));
+
+    const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
+    assert.equal(reopened.escrow.toBase58(), lock.escrow.toBase58());
   });
 
   it("rejects a stale fill nonce and bumps the nonce on re-publish", async () => {
@@ -850,6 +860,56 @@ describe("loan", () => {
     const state = await program.account.vestingEscrow.fetch(lock.escrow);
     assert.equal(state.loanState, 3);
     assert.equal(state.seizedAmount.toString(), total.toString());
+  });
+
+  it("claim_default creates the lender's collateral ATA when missing", async () => {
+    // A lender who never held the collateral token has no ATA for it;
+    // recovering from a default must not fail on that.
+    const lender2 = (await createAndFundWallet(provider.connection)).keypair;
+    const lender2LoanToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      loanMint,
+      lender2.publicKey
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      loanMint,
+      lender2LoanToken,
+      mintAuthority,
+      BigInt(1_000_000)
+    );
+
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 11);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    await publishDefault(lock.escrow, { floorCliffSecs: new BN(4) });
+    await program.methods
+      .fill(new BN(1))
+      .accounts({
+        escrow: lock.escrow,
+        lender: lender2.publicKey,
+        recipient: recipient.publicKey,
+        loanMint,
+        lenderLoanToken: lender2LoanToken,
+        recipientLoanToken,
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([lender2])
+      .rpc();
+
+    const lender2Token = getAssociatedTokenAddressSync(mint, lender2.publicKey);
+    assert.isNull(await provider.connection.getAccountInfo(lender2Token));
+
+    await sleep(5_500);
+    await claimDefault(lock, mint, TOKEN_PROGRAM_ID, lender2, lender2Token);
+
+    const acct = await getAccount(provider.connection, lender2Token);
+    assert.equal(acct.amount.toString(), total.toString());
+    const state = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal(state.loanState, 3);
   });
 
   it("refuses to close while active and closes a defaulted lock once seized", async () => {

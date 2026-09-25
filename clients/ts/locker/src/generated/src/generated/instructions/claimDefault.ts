@@ -192,7 +192,12 @@ export type ClaimDefaultAsyncInput<
   tokenMint: TAccountTokenMint;
   escrowToken?: TAccountEscrowToken;
   lender: TAccountLender;
-  lenderToken: TAccountLenderToken;
+  /**
+   * Created on first seizure: a lender who never held the collateral
+   * token must still be able to recover from a default. Uniform with
+   * the loan-token payout ATAs below.
+   */
+  lenderToken?: TAccountLenderToken;
   recipient: TAccountRecipient;
   loanMint: TAccountLoanMint;
   escrowLoanToken?: TAccountEscrowLoanToken;
@@ -430,6 +435,32 @@ export async function getClaimDefaultInstructionAsync<
       ],
     });
   }
+  if (!accounts.lenderToken.value) {
+    accounts.lenderToken.value = await getProgramDerivedAddress({
+      programAddress:
+        "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL" as Address<"ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL">,
+      seeds: [
+        getAddressEncoder().encode(
+          getAddressFromResolvedInstructionAccount(
+            "lender",
+            accounts.lender.value,
+          ),
+        ),
+        getAddressEncoder().encode(
+          getAddressFromResolvedInstructionAccount(
+            "tokenProgram",
+            accounts.tokenProgram.value,
+          ),
+        ),
+        getAddressEncoder().encode(
+          getAddressFromResolvedInstructionAccount(
+            "tokenMint",
+            accounts.tokenMint.value,
+          ),
+        ),
+      ],
+    });
+  }
   if (!accounts.loanTokenProgram.value) {
     accounts.loanTokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
@@ -646,6 +677,11 @@ export type ClaimDefaultInput<
   tokenMint: TAccountTokenMint;
   escrowToken: TAccountEscrowToken;
   lender: TAccountLender;
+  /**
+   * Created on first seizure: a lender who never held the collateral
+   * token must still be able to recover from a default. Uniform with
+   * the loan-token payout ATAs below.
+   */
   lenderToken: TAccountLenderToken;
   recipient: TAccountRecipient;
   loanMint: TAccountLoanMint;
@@ -969,6 +1005,11 @@ export type ParsedClaimDefaultInstruction<
     tokenMint: TAccountMetas[1];
     escrowToken: TAccountMetas[2];
     lender: TAccountMetas[3];
+    /**
+     * Created on first seizure: a lender who never held the collateral
+     * token must still be able to recover from a default. Uniform with
+     * the loan-token payout ATAs below.
+     */
     lenderToken: TAccountMetas[4];
     recipient: TAccountMetas[5];
     loanMint: TAccountMetas[6];

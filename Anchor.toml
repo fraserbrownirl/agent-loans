@@ -29,7 +29,8 @@ url = "https://testnet.fogo.io"
 url = "https://mainnet.fogo.io"
 
 [scripts]
-test = "npx ts-mocha -p ./tsconfig.json -t 1000000 'tests/test_*.ts' 'tests/test_v2/*.ts' 'tests/test_root_escrow/*.ts'"
+# Single source of truth is the test:ts script in package.json.
+test = "npm run test:ts"
 
 [[test.genesis]]
 address = "EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS"

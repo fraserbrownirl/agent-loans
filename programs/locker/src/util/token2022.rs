@@ -264,30 +264,77 @@ pub fn validate_mint(
     Ok(())
 }
 
-/// The loan currency is pinned per build: canonical USDC on mainnet, the
-/// devnet test mint otherwise. Localnet accepts any classic-SPL mint so
-/// tests can create their own.
+// Cluster features select exactly one build mode. Cargo features are
+// additive, so exclusivity must be enforced at compile time — a
+// `localnet,mainnet` build would otherwise compile the pin check OUT.
+#[cfg(all(feature = "localnet", feature = "mainnet"))]
+compile_error!("features `localnet` and `mainnet` are mutually exclusive");
+#[cfg(all(feature = "localnet", feature = "fogo-sessions"))]
+compile_error!("features `localnet` and `fogo-sessions` are mutually exclusive");
+#[cfg(all(feature = "mainnet", feature = "fogo-sessions"))]
+compile_error!("features `mainnet` (Solana) and `fogo-sessions` (Fogo) target different clusters");
+
+/// The loan currency is pinned per build: canonical USDC on Solana
+/// mainnet, the devnet test mint otherwise. Localnet accepts any
+/// classic-SPL mint so tests can create their own. NOTE: Fogo builds
+/// (fogo-sessions, no mainnet) currently fall through to the devnet test
+/// mint — there is no canonical USDC on Fogo yet; pick one before a Fogo
+/// mainnet launch.
 #[cfg(feature = "mainnet")]
 pub const PINNED_LOAN_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 #[cfg(all(not(feature = "mainnet"), not(feature = "localnet")))]
 pub const PINNED_LOAN_MINT: Pubkey = pubkey!("9JWEV1Ts1BpZx1jwvqxGyk5fQEhv9qWqh98HPG3KGbee");
+
+/// The pin check as a pure function so unit tests can exercise each
+/// build's pinned configuration directly.
+#[cfg(not(feature = "localnet"))]
+pub fn check_loan_mint_key(key: &Pubkey) -> Result<()> {
+    require_keys_eq!(*key, PINNED_LOAN_MINT, LockerError::InvalidLoanMint);
+    Ok(())
+}
 
 /// Validates the loan currency mint. The loan token program is typed
 /// `Program<Token>` at the account layer, so the mint is always classic
 /// SPL; pinned builds additionally pin the address.
 pub fn validate_loan_currency(loan_mint: &InterfaceAccount<Mint>) -> Result<()> {
     #[cfg(not(feature = "localnet"))]
-    require_keys_eq!(
-        loan_mint.key(),
-        PINNED_LOAN_MINT,
-        LockerError::InvalidLoanMint
-    );
+    check_loan_mint_key(&loan_mint.key())?;
     #[cfg(feature = "localnet")]
     require!(
         loan_mint.freeze_authority.is_none(),
         LockerError::UnsupportedMintExtension
     );
     Ok(())
+}
+
+#[cfg(all(test, feature = "mainnet"))]
+mod mainnet_pin_tests {
+    use super::*;
+
+    #[test]
+    fn mainnet_accepts_canonical_usdc() {
+        check_loan_mint_key(&pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")).unwrap();
+    }
+
+    #[test]
+    fn mainnet_rejects_the_devnet_test_mint() {
+        assert!(check_loan_mint_key(&pubkey!("9JWEV1Ts1BpZx1jwvqxGyk5fQEhv9qWqh98HPG3KGbee")).is_err());
+    }
+}
+
+#[cfg(all(test, not(feature = "mainnet"), not(feature = "localnet")))]
+mod devnet_pin_tests {
+    use super::*;
+
+    #[test]
+    fn default_build_accepts_the_devnet_test_mint() {
+        check_loan_mint_key(&pubkey!("9JWEV1Ts1BpZx1jwvqxGyk5fQEhv9qWqh98HPG3KGbee")).unwrap();
+    }
+
+    #[test]
+    fn default_build_rejects_mainnet_usdc() {
+        assert!(check_loan_mint_key(&pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")).is_err());
+    }
 }
 
 /// Loan locks reject extensions that can move or freeze collateral out of band.

@@ -318,8 +318,22 @@ pub fn handle_cancel_unfunded(ctx: Context<CancelUnfundedCtx>) -> Result<()> {
         )?;
     }
 
+    // Every account this lock created must be closed here: an orphaned
+    // collateral ATA strands its rent forever (its authority is the escrow
+    // PDA, which is gone once this instruction ends) and bricks the
+    // schedule — a fresh open_lock for the same schedule would init an ATA
+    // that already exists.
     let bump_seed = [bump];
     let seeds: [&[u8]; 3] = [b"escrow", base.as_ref(), &bump_seed];
+    close_account(CpiContext::new_with_signer(
+        ctx.accounts.token_program.to_account_info(),
+        CloseAccount {
+            account: ctx.accounts.escrow_token.to_account_info(),
+            destination: ctx.accounts.recipient.to_account_info(),
+            authority: ctx.accounts.escrow.to_account_info(),
+        },
+        &[&seeds],
+    ))?;
     close_account(CpiContext::new_with_signer(
         ctx.accounts.loan_token_program.to_account_info(),
         CloseAccount {
@@ -706,11 +720,15 @@ pub struct ClaimDefaultCtx<'info> {
     #[account(mut, constraint = lender.key() == escrow.load()?.lender @ LockerError::NotLender)]
     pub lender: Signer<'info>,
 
+    /// Created on first seizure: a lender who never held the collateral
+    /// token must still be able to recover from a default. Uniform with
+    /// the loan-token payout ATAs below.
     #[account(
-        mut,
-        token::mint = token_mint,
-        token::authority = lender,
-        token::token_program = token_program
+        init_if_needed,
+        payer = lender,
+        associated_token::mint = token_mint,
+        associated_token::authority = lender,
+        associated_token::token_program = token_program
     )]
     pub lender_token: Box<InterfaceAccount<'info, TokenAccount>>,
 

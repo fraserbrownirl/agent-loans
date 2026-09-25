@@ -59,11 +59,34 @@ build/verifiable: ## Build verifiable binary in Docker
 
 # Test
 
-test: build/localnet ## Run all tests
-	NO_DNA=1 anchor test --skip-build -- --features localnet
+# The gate owns the validator lifecycle and calls the test script
+# directly: `anchor test` exits 1 on teardown ("os error 2") even when
+# every test passes — an always-red gate trains people to judge by
+# eyeball. Run ts-mocha with the two env vars anchor would set; the exit
+# code is the suite's, i.e. truthful. The validator's --bpf-program set
+# mirrors the [[test.genesis]] entries in Anchor.toml.
+TEST_VALIDATOR := solana-test-validator --reset --quiet \
+	--bpf-program $(PROGRAM_ID_localnet) target/deploy/locker.so \
+	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so \
+	--bpf-program SesswvJ7puvAgpyqp7N8HnjNnvpnS8447tKNF3sPgbC artifacts/mock_session_manager.so
 
-test/unit: ## Run unit tests only
+test: build/localnet ## Run all tests
+	@pkill -f solana-test-validator 2>/dev/null; sleep 1; true
+	@$(TEST_VALIDATOR) > /tmp/locker-test-validator.log 2>&1 & \
+	 for i in $$(seq 1 30); do \
+	   solana airdrop 100 $$(solana address -k .keys/authority.json) --url http://127.0.0.1:8899 >/dev/null 2>&1 && break; \
+	   sleep 1; \
+	 done; \
+	 ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 ANCHOR_WALLET=.keys/authority.json \
+	 NO_DNA=1 npm run test:ts; \
+	 status=$$?; \
+	 pkill -f solana-test-validator; \
+	 exit $$status
+
+test/unit: ## Run unit tests only (localnet + default + mainnet pin configs)
 	cargo test --features localnet
+	cargo test -p locker
+	cargo test -p locker --features mainnet
 
 # Code Quality
 
