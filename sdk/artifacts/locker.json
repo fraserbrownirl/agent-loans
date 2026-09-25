@@ -1119,155 +1119,6 @@
       ]
     },
     {
-      "name": "claim_with_session",
-      "docs": [
-        "Claim from vesting escrow with session-based signing",
-        "Supports delegated signing for claim operations on Fogo blockchain."
-      ],
-      "discriminator": [
-        129,
-        210,
-        238,
-        76,
-        63,
-        134,
-        2,
-        167
-      ],
-      "accounts": [
-        {
-          "name": "escrow",
-          "writable": true
-        },
-        {
-          "name": "token_mint",
-          "relations": [
-            "escrow"
-          ]
-        },
-        {
-          "name": "escrow_token",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "escrow"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "token_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "signer_or_session",
-          "signer": true
-        },
-        {
-          "name": "recipient_token",
-          "writable": true
-        },
-        {
-          "name": "memo_program",
-          "address": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
-        },
-        {
-          "name": "token_program"
-        },
-        {
-          "name": "event_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  95,
-                  95,
-                  101,
-                  118,
-                  101,
-                  110,
-                  116,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "program"
-        }
-      ],
-      "args": [
-        {
-          "name": "max_amount",
-          "type": "u64"
-        },
-        {
-          "name": "remaining_accounts_info",
-          "type": {
-            "option": {
-              "defined": {
-                "name": "RemainingAccountsInfo"
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
       "name": "close_vesting_escrow",
       "docs": [
         "Close vesting escrow",
@@ -2450,190 +2301,6 @@
           "docs": [
             "system program."
           ],
-          "address": "11111111111111111111111111111111"
-        },
-        {
-          "name": "event_authority",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  95,
-                  95,
-                  101,
-                  118,
-                  101,
-                  110,
-                  116,
-                  95,
-                  97,
-                  117,
-                  116,
-                  104,
-                  111,
-                  114,
-                  105,
-                  116,
-                  121
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "program"
-        }
-      ],
-      "args": [
-        {
-          "name": "params",
-          "type": {
-            "defined": {
-              "name": "CreateVestingEscrowParameters"
-            }
-          }
-        },
-        {
-          "name": "remaining_accounts_info",
-          "type": {
-            "option": {
-              "defined": {
-                "name": "RemainingAccountsInfo"
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "create_vesting_escrow_with_session",
-      "docs": [
-        "Create a vesting escrow with session-based signing",
-        "Supports delegated signing for lock campaign operations on Fogo blockchain."
-      ],
-      "discriminator": [
-        145,
-        78,
-        39,
-        143,
-        10,
-        140,
-        56,
-        238
-      ],
-      "accounts": [
-        {
-          "name": "base",
-          "signer": true
-        },
-        {
-          "name": "escrow",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  101,
-                  115,
-                  99,
-                  114,
-                  111,
-                  119
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "base"
-              }
-            ]
-          }
-        },
-        {
-          "name": "token_mint"
-        },
-        {
-          "name": "escrow_token",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "escrow"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "token_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
-          "name": "signer_or_session",
-          "signer": true
-        },
-        {
-          "name": "sender_token",
-          "writable": true
-        },
-        {
-          "name": "recipient"
-        },
-        {
-          "name": "program_signer"
-        },
-        {
-          "name": "payer",
-          "writable": true,
-          "signer": true
-        },
-        {
-          "name": "token_program"
-        },
-        {
-          "name": "system_program",
           "address": "11111111111111111111111111111111"
         },
         {
@@ -4340,86 +4007,71 @@
     },
     {
       "code": 6024,
-      "name": "InvalidSession",
-      "msg": "Invalid session or signer"
-    },
-    {
-      "code": 6025,
-      "name": "SessionsNotSupported",
-      "msg": "Session auth is not supported by this build"
-    },
-    {
-      "code": 6026,
-      "name": "InvalidTokenOwner",
-      "msg": "Token account not owned by session user"
-    },
-    {
-      "code": 6027,
       "name": "WrongLoanState",
       "msg": "Loan state does not allow this instruction"
     },
     {
-      "code": 6028,
+      "code": 6025,
       "name": "OfferExpired",
       "msg": "Offer has expired"
     },
     {
-      "code": 6029,
+      "code": 6026,
       "name": "NonceMismatch",
       "msg": "Offer nonce does not match"
     },
     {
-      "code": 6030,
+      "code": 6027,
       "name": "MaturityAfterLockEnd",
       "msg": "Maturity is after the lock's final unlock"
     },
     {
-      "code": 6031,
+      "code": 6028,
       "name": "NotDelinquent",
       "msg": "Loan is not delinquent"
     },
     {
-      "code": 6032,
+      "code": 6029,
       "name": "NotLender",
       "msg": "Signer is not the recorded lender"
     },
     {
-      "code": 6033,
+      "code": 6030,
       "name": "InvalidOfferTerms",
       "msg": "Offer terms are invalid"
     },
     {
-      "code": 6034,
+      "code": 6031,
       "name": "UnsupportedMintExtension",
       "msg": "Mint extension is not supported for a loan lock"
     },
     {
-      "code": 6035,
+      "code": 6032,
       "name": "InvalidDestination",
       "msg": "Destination token account is invalid"
     },
     {
-      "code": 6036,
+      "code": 6033,
       "name": "InsufficientLockedBalance",
       "msg": "Vault does not hold the locked amount yet"
     },
     {
-      "code": 6037,
+      "code": 6034,
       "name": "LoanNotEnabled",
       "msg": "This escrow is not a loan lock"
     },
     {
-      "code": 6038,
+      "code": 6035,
       "name": "InvalidLoanMint",
       "msg": "Loan mint is not the pinned loan currency"
     },
     {
-      "code": 6039,
+      "code": 6036,
       "name": "EscrowLoanTokenNotEmpty",
       "msg": "Escrow loan token account is not empty; sweep it first"
     },
     {
-      "code": 6040,
+      "code": 6037,
       "name": "MissingRecipientSignature",
       "msg": "Vault already holds funds; the recipient must sign to bind them"
     }

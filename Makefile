@@ -5,8 +5,6 @@
 # fresh offline keypair and a Squads multisig upgrade authority.
 PROGRAM_ID_localnet := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 PROGRAM_ID_devnet   := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
-PROGRAM_ID_testnet  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
-PROGRAM_ID_staging  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 PROGRAM_ID_mainnet  := Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek
 
 PROGRAM_SO := target/deploy/locker.so
@@ -20,8 +18,7 @@ REPO_URL := https://github.com/REPLACE-WHEN-PUBLISHED/agent_loans
 CLUSTER ?= devnet
 RPC_localnet := http://localhost:8899
 RPC_devnet   := https://api.devnet.solana.com
-RPC_testnet  := https://testnet.fogo.io
-RPC_mainnet  := https://mainnet.fogo.io
+RPC_mainnet  := https://api.mainnet-beta.solana.com
 
 PROGRAM_KEYPAIR := keys/locker-keypair.json
 PROGRAM_ID  := $(PROGRAM_ID_$(CLUSTER))
@@ -30,28 +27,18 @@ PROGRAM_ID  := $(PROGRAM_ID_$(CLUSTER))
 
 # Build
 
-build: ## Build on-chain program (CLUSTER=localnet|testnet|mainnet)
+build: ## Build on-chain program (CLUSTER=localnet|devnet|mainnet)
 	$(MAKE) build/$(CLUSTER)
 
-build/localnet: ## Build for localnet (sessions enabled via mock session manager)
+build/localnet: ## Build for localnet (any classic-SPL loan mint)
 	anchor build -p locker -- --features localnet
-	cargo build-sbf --manifest-path programs/mock-session-manager/Cargo.toml
-	@cp target/deploy/mock_session_manager.so artifacts/
 
-build/devnet: ## Build for Solana devnet (session path compiled out)
+build/devnet: ## Build for Solana devnet (loan mint pinned to the devnet test mint)
 	anchor build -p locker
 	@cp target/idl/locker.json ./sdk/artifacts/
 
-build/mainnet-solana: ## Build for Solana mainnet (no sessions, loan mint pinned to USDC)
+build/mainnet: ## Build for Solana mainnet (loan mint pinned to canonical USDC)
 	anchor build -p locker -- --features mainnet
-	@cp target/idl/locker.json ./sdk/artifacts/
-
-build/testnet: ## Build for Fogo testnet (sessions enabled)
-	anchor build -p locker -- --features fogo-sessions
-	@cp target/idl/locker.json ./sdk/artifacts/
-
-build/mainnet: ## Build for Fogo mainnet (sessions enabled)
-	anchor build -p locker -- --features fogo-sessions
 	@cp target/idl/locker.json ./sdk/artifacts/
 
 build/verifiable: ## Build verifiable binary in Docker
@@ -69,8 +56,7 @@ build/verifiable: ## Build verifiable binary in Docker
 # machine is not this gate's to kill.
 TEST_VALIDATOR := solana-test-validator --reset --quiet \
 	--bpf-program $(PROGRAM_ID_localnet) target/deploy/locker.so \
-	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so \
-	--bpf-program SesswvJ7puvAgpyqp7N8HnjNnvpnS8447tKNF3sPgbC artifacts/mock_session_manager.so
+	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so
 TEST_VALIDATOR_PID := /tmp/locker-test-validator.pid
 
 test: build/localnet ## Run all tests (anchor suite + freshness + server units)
@@ -130,14 +116,14 @@ audit: ## Run security audit
 
 # Deploy
 
-deploy: _check-cluster _check-program-keypair ## Deploy program (CLUSTER=localnet|testnet|mainnet)
+deploy: _check-cluster _check-program-keypair ## Deploy program (CLUSTER=localnet|devnet|mainnet)
 ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mDeploy to MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif
 	$(MAKE) build/verifiable
 	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR)
 
-upgrade: _check-cluster _check-program-keypair ## Upgrade program (CLUSTER=localnet|testnet|mainnet)
+upgrade: _check-cluster _check-program-keypair ## Upgrade program (CLUSTER=localnet|devnet|mainnet)
 ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mUpgrade on MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif

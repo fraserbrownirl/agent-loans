@@ -1,4 +1,4 @@
-rpc_url=https://testnet.fogo.io
+rpc_url=https://api.devnet.solana.com
 keypair_path=
 wallet_path=cli/test.csv
 token_mint=

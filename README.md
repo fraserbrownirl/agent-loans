@@ -1,17 +1,14 @@
-# Fogo Locker
+# Agent Loans Locker
 
-[![FOGO](https://img.shields.io/badge/FOGO-grey?logo=lightning&style=for-the-badge)](https://fogo.io)
-[![CI](https://img.shields.io/github/actions/workflow/status/Tempest-Finance/fogo-locker/ci-pr-main-program.yml?logo=githubactions&logoColor=white&style=for-the-badge&label=CI)](https://github.com/Tempest-Finance/fogo-locker/actions/workflows/ci-pr-main-program.yml)
-
-A token vesting and locking program for the FOGO blockchain, forked from [Jupiter Locker](https://github.com/jup-ag/jup-lock). 
-Extended with Fogo Sessions support for delegated signing.
+A token vesting and locking program for **Solana** (devnet + mainnet), forked from [Jupiter Locker](https://github.com/jup-ag/jup-lock).
+Extended with one USDC loan per vesting lock: an agent locks vesting tokens, posts an offer, a lender fills it in USDC, and repayment or default is enforced on-chain at maturity.
 
 ## Program ID
 
-| Network  | Address                                        |
-| -------- | ---------------------------------------------- |
-| Mainnet  | `LockvXm2nWht6EvHf44AmCuS3eMKRiWTuks2x27XRRo` |
-| Testnet  | `LockvXm2nWht6EvHf44AmCuS3eMKRiWTuks2x27XRRo` |
+| Network | Address                                        |
+| ------- | ---------------------------------------------- |
+| Devnet  | `Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek` |
+| Mainnet | `Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek` (not yet deployed) |
 
 ## Quick Start
 
@@ -48,11 +45,13 @@ make lint
 # Unit tests only
 make test/unit
 
-# Deploy to testnet
-make deploy CLUSTER=testnet
+# Deploy to Solana devnet
+make deploy CLUSTER=devnet
 ```
 
 ## Audits
+
+The PDFs below cover the upstream codebases this fork derives from (Jupiter Locker / fogo-locker), before the loan instructions were added.
 
 - **Codespect** (2026-02-09): [`audits/058_CODESPECT_IGNITION_FOGO_LOCKER.pdf`](./audits/058_CODESPECT_IGNITION_FOGO_LOCKER.pdf)
 - **Adevar** (2026-02-09): [`audits/Adevar_fogo_lock_after_fix_review_report.pdf`](./audits/Adevar_fogo_lock_after_fix_review_report.pdf)

@@ -75,15 +75,6 @@ pub enum LockerError {
     #[msg("Invalid params")]
     InvalidParams,
 
-    #[msg("Invalid session or signer")]
-    InvalidSession,
-
-    #[msg("Session auth is not supported by this build")]
-    SessionsNotSupported,
-
-    #[msg("Token account not owned by session user")]
-    InvalidTokenOwner,
-
     #[msg("Loan state does not allow this instruction")]
     WrongLoanState,
 

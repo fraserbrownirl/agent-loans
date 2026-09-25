@@ -1670,17 +1670,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
-name = "fogo-sessions-sdk"
-version = "0.7.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d63d256f93b29563279a94e01438a2cd6ee7993c537617b5ef993efc3aafddf5"
-dependencies = [
- "borsh 0.10.3",
- "solana-program",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "foreign-types"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2507,7 +2496,6 @@ dependencies = [
  "anchor-lang",
  "anchor-spl",
  "bytemuck",
- "fogo-sessions-sdk",
  "merkle-verify",
  "num_enum",
  "proptest",
@@ -2636,13 +2624,6 @@ dependencies = [
  "libc",
  "wasi 0.11.0+wasi-snapshot-preview1",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "mock-session-manager"
-version = "0.0.1"
-dependencies = [
- "solana-program",
 ]
 
 [[package]]

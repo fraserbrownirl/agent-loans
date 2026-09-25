@@ -22,8 +22,3 @@ pub use close_vesting_escrow::*;
 
 pub mod loan;
 pub use loan::*;
-
-pub mod claim_with_session;
-pub mod create_vesting_escrow_with_session;
-pub use claim_with_session::*;
-pub use create_vesting_escrow_with_session::*;

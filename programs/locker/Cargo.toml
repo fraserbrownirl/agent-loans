@@ -21,19 +21,12 @@ staging = []
 # Pins the loan currency to canonical mainnet USDC. Without it the pin is
 # the devnet test mint; localnet accepts any classic-SPL mint.
 mainnet = []
-# Session auth (fogo-sessions-sdk) is only meaningful where the real
-# session-manager program is deployed: Fogo clusters and localnet tests.
-# Solana devnet/mainnet builds must NOT enable this — the anchor address is
-# undeployed there, so session accounts are forgeable. Without the feature,
-# every session path fails closed with SessionsNotSupported.
-fogo-sessions = []
 idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 
 [dependencies]
 anchor-lang = { workspace = true, features = ["event-cpi", "init-if-needed"] }
 anchor-spl = { workspace = true, features = ["memo"] }
 spl-transfer-hook-interface = "0.9.0"
-fogo-sessions-sdk = "0.7.5"
 bytemuck = { version = "1.20.0", features = ["derive", "min_const_generics"] }
 static_assertions = "1.1.0"
 num_enum = "0.7.1"

@@ -269,17 +269,10 @@ pub fn validate_mint(
 // `localnet,mainnet` build would otherwise compile the pin check OUT.
 #[cfg(all(feature = "localnet", feature = "mainnet"))]
 compile_error!("features `localnet` and `mainnet` are mutually exclusive");
-#[cfg(all(feature = "localnet", feature = "fogo-sessions"))]
-compile_error!("features `localnet` and `fogo-sessions` are mutually exclusive");
-#[cfg(all(feature = "mainnet", feature = "fogo-sessions"))]
-compile_error!("features `mainnet` (Solana) and `fogo-sessions` (Fogo) target different clusters");
 
 /// The loan currency is pinned per build: canonical USDC on Solana
 /// mainnet, the devnet test mint otherwise. Localnet accepts any
-/// classic-SPL mint so tests can create their own. NOTE: Fogo builds
-/// (fogo-sessions, no mainnet) currently fall through to the devnet test
-/// mint — there is no canonical USDC on Fogo yet; pick one before a Fogo
-/// mainnet launch.
+/// classic-SPL mint so tests can create their own.
 #[cfg(feature = "mainnet")]
 pub const PINNED_LOAN_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 #[cfg(all(not(feature = "mainnet"), not(feature = "localnet")))]

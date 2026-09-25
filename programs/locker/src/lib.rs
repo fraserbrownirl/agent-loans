@@ -194,28 +194,6 @@ pub mod locker {
         handle_create_vesting_escrow_from_root(ctx, &params, proof, remaining_accounts_info)
     }
 
-    // Session-based instructions (Fogo Sessions support)
-
-    /// Create a vesting escrow with session-based signing
-    /// Supports delegated signing for lock campaign operations on Fogo blockchain.
-    pub fn create_vesting_escrow_with_session<'c: 'info, 'info>(
-        ctx: Context<'_, '_, 'c, 'info, CreateVestingEscrowWithSessionCtx<'info>>,
-        params: CreateVestingEscrowParameters,
-        remaining_accounts_info: Option<RemainingAccountsInfo>,
-    ) -> Result<()> {
-        handle_create_vesting_escrow_with_session(ctx, &params, remaining_accounts_info)
-    }
-
-    /// Claim from vesting escrow with session-based signing
-    /// Supports delegated signing for claim operations on Fogo blockchain.
-    pub fn claim_with_session<'c: 'info, 'info>(
-        ctx: Context<'_, '_, 'c, 'info, ClaimWithSessionCtx<'info>>,
-        max_amount: u64,
-        remaining_accounts_info: Option<RemainingAccountsInfo>,
-    ) -> Result<()> {
-        handle_claim_with_session(ctx, max_amount, remaining_accounts_info)
-    }
-
     pub fn open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Result<()> {
         handle_open_lock(ctx, params)
     }

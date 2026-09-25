@@ -54,7 +54,6 @@ import {
   getClaimDefaultInstructionAsync,
   getClaimInstructionAsync,
   getClaimV2InstructionAsync,
-  getClaimWithSessionInstructionAsync,
   getCloseVestingEscrowInstructionAsync,
   getConfirmLockInstructionAsync,
   getCreateRootEscrowInstructionAsync,
@@ -62,7 +61,6 @@ import {
   getCreateVestingEscrowInstructionAsync,
   getCreateVestingEscrowMetadataInstructionAsync,
   getCreateVestingEscrowV2InstructionAsync,
-  getCreateVestingEscrowWithSessionInstructionAsync,
   getFillInstructionAsync,
   getFundRootEscrowInstructionAsync,
   getOpenLockInstructionAsync,
@@ -76,7 +74,6 @@ import {
   parseClaimDefaultInstruction,
   parseClaimInstruction,
   parseClaimV2Instruction,
-  parseClaimWithSessionInstruction,
   parseCloseVestingEscrowInstruction,
   parseConfirmLockInstruction,
   parseCreateRootEscrowInstruction,
@@ -84,7 +81,6 @@ import {
   parseCreateVestingEscrowInstruction,
   parseCreateVestingEscrowMetadataInstruction,
   parseCreateVestingEscrowV2Instruction,
-  parseCreateVestingEscrowWithSessionInstruction,
   parseFillInstruction,
   parseFundRootEscrowInstruction,
   parseOpenLockInstruction,
@@ -98,7 +94,6 @@ import {
   type ClaimAsyncInput,
   type ClaimDefaultAsyncInput,
   type ClaimV2AsyncInput,
-  type ClaimWithSessionAsyncInput,
   type CloseVestingEscrowAsyncInput,
   type ConfirmLockAsyncInput,
   type CreateRootEscrowAsyncInput,
@@ -106,7 +101,6 @@ import {
   type CreateVestingEscrowFromRootAsyncInput,
   type CreateVestingEscrowMetadataAsyncInput,
   type CreateVestingEscrowV2AsyncInput,
-  type CreateVestingEscrowWithSessionAsyncInput,
   type FillAsyncInput,
   type FundRootEscrowAsyncInput,
   type OpenLockAsyncInput,
@@ -115,7 +109,6 @@ import {
   type ParsedClaimDefaultInstruction,
   type ParsedClaimInstruction,
   type ParsedClaimV2Instruction,
-  type ParsedClaimWithSessionInstruction,
   type ParsedCloseVestingEscrowInstruction,
   type ParsedConfirmLockInstruction,
   type ParsedCreateRootEscrowInstruction,
@@ -123,7 +116,6 @@ import {
   type ParsedCreateVestingEscrowInstruction,
   type ParsedCreateVestingEscrowMetadataInstruction,
   type ParsedCreateVestingEscrowV2Instruction,
-  type ParsedCreateVestingEscrowWithSessionInstruction,
   type ParsedFillInstruction,
   type ParsedFundRootEscrowInstruction,
   type ParsedOpenLockInstruction,
@@ -431,7 +423,6 @@ export enum LockerInstruction {
   Claim,
   ClaimDefault,
   ClaimV2,
-  ClaimWithSession,
   CloseVestingEscrow,
   ConfirmLock,
   CreateRootEscrow,
@@ -439,7 +430,6 @@ export enum LockerInstruction {
   CreateVestingEscrowFromRoot,
   CreateVestingEscrowMetadata,
   CreateVestingEscrowV2,
-  CreateVestingEscrowWithSession,
   Fill,
   FundRootEscrow,
   OpenLock,
@@ -508,17 +498,6 @@ export function identifyLockerInstruction(
     )
   ) {
     return LockerInstruction.ClaimV2;
-  }
-  if (
-    containsBytes(
-      data,
-      fixEncoderSize(getBytesEncoder(), 8).encode(
-        new Uint8Array([129, 210, 238, 76, 63, 134, 2, 167]),
-      ),
-      0,
-    )
-  ) {
-    return LockerInstruction.ClaimWithSession;
   }
   if (
     containsBytes(
@@ -596,17 +575,6 @@ export function identifyLockerInstruction(
     )
   ) {
     return LockerInstruction.CreateVestingEscrowV2;
-  }
-  if (
-    containsBytes(
-      data,
-      fixEncoderSize(getBytesEncoder(), 8).encode(
-        new Uint8Array([145, 78, 39, 143, 10, 140, 56, 238]),
-      ),
-      0,
-    )
-  ) {
-    return LockerInstruction.CreateVestingEscrowWithSession;
   }
   if (
     containsBytes(
@@ -721,9 +689,6 @@ export type ParsedLockerInstruction<
       instructionType: LockerInstruction.ClaimV2;
     } & ParsedClaimV2Instruction<TProgram>)
   | ({
-      instructionType: LockerInstruction.ClaimWithSession;
-    } & ParsedClaimWithSessionInstruction<TProgram>)
-  | ({
       instructionType: LockerInstruction.CloseVestingEscrow;
     } & ParsedCloseVestingEscrowInstruction<TProgram>)
   | ({
@@ -744,9 +709,6 @@ export type ParsedLockerInstruction<
   | ({
       instructionType: LockerInstruction.CreateVestingEscrowV2;
     } & ParsedCreateVestingEscrowV2Instruction<TProgram>)
-  | ({
-      instructionType: LockerInstruction.CreateVestingEscrowWithSession;
-    } & ParsedCreateVestingEscrowWithSessionInstruction<TProgram>)
   | ({
       instructionType: LockerInstruction.Fill;
     } & ParsedFillInstruction<TProgram>)
@@ -812,13 +774,6 @@ export function parseLockerInstruction<TProgram extends string>(
         ...parseClaimV2Instruction(instruction),
       };
     }
-    case LockerInstruction.ClaimWithSession: {
-      assertIsInstructionWithAccounts(instruction);
-      return {
-        instructionType: LockerInstruction.ClaimWithSession,
-        ...parseClaimWithSessionInstruction(instruction),
-      };
-    }
     case LockerInstruction.CloseVestingEscrow: {
       assertIsInstructionWithAccounts(instruction);
       return {
@@ -866,13 +821,6 @@ export function parseLockerInstruction<TProgram extends string>(
       return {
         instructionType: LockerInstruction.CreateVestingEscrowV2,
         ...parseCreateVestingEscrowV2Instruction(instruction),
-      };
-    }
-    case LockerInstruction.CreateVestingEscrowWithSession: {
-      assertIsInstructionWithAccounts(instruction);
-      return {
-        instructionType: LockerInstruction.CreateVestingEscrowWithSession,
-        ...parseCreateVestingEscrowWithSessionInstruction(instruction),
       };
     }
     case LockerInstruction.Fill: {
@@ -978,10 +926,6 @@ export type LockerPluginInstructions = {
   claimV2: (
     input: ClaimV2AsyncInput,
   ) => ReturnType<typeof getClaimV2InstructionAsync> & SelfPlanAndSendFunctions;
-  claimWithSession: (
-    input: ClaimWithSessionAsyncInput,
-  ) => ReturnType<typeof getClaimWithSessionInstructionAsync> &
-    SelfPlanAndSendFunctions;
   closeVestingEscrow: (
     input: CloseVestingEscrowAsyncInput,
   ) => ReturnType<typeof getCloseVestingEscrowInstructionAsync> &
@@ -1009,10 +953,6 @@ export type LockerPluginInstructions = {
   createVestingEscrowV2: (
     input: CreateVestingEscrowV2AsyncInput,
   ) => ReturnType<typeof getCreateVestingEscrowV2InstructionAsync> &
-    SelfPlanAndSendFunctions;
-  createVestingEscrowWithSession: (
-    input: MakeOptional<CreateVestingEscrowWithSessionAsyncInput, "payer">,
-  ) => ReturnType<typeof getCreateVestingEscrowWithSessionInstructionAsync> &
     SelfPlanAndSendFunctions;
   fill: (
     input: FillAsyncInput,
@@ -1100,11 +1040,6 @@ export function lockerProgram() {
               client,
               getClaimV2InstructionAsync(input),
             ),
-          claimWithSession: (input) =>
-            addSelfPlanAndSendFunctions(
-              client,
-              getClaimWithSessionInstructionAsync(input),
-            ),
           closeVestingEscrow: (input) =>
             addSelfPlanAndSendFunctions(
               client,
@@ -1148,14 +1083,6 @@ export function lockerProgram() {
             addSelfPlanAndSendFunctions(
               client,
               getCreateVestingEscrowV2InstructionAsync(input),
-            ),
-          createVestingEscrowWithSession: (input) =>
-            addSelfPlanAndSendFunctions(
-              client,
-              getCreateVestingEscrowWithSessionInstructionAsync({
-                ...input,
-                payer: input.payer ?? client.payer,
-              }),
             ),
           fill: (input) =>
             addSelfPlanAndSendFunctions(client, getFillInstructionAsync(input)),

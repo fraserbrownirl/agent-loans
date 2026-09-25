@@ -9,9 +9,6 @@ skip-lint = false
 [programs.localnet]
 locker = "Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek"
 
-[programs.testnet]
-locker = "Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek"
-
 [programs.mainnet]
 locker = "Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek"
 
@@ -22,11 +19,8 @@ url = "https://api.apr.dev"
 cluster = "Localnet"
 wallet = ".keys/authority.json"
 
-[clusters.testnet]
-url = "https://testnet.fogo.io"
-
 [clusters.mainnet]
-url = "https://mainnet.fogo.io"
+url = "https://api.mainnet-beta.solana.com"
 
 [scripts]
 # Single source of truth is the test:ts script in package.json.
@@ -35,9 +29,3 @@ test = "npm run test:ts"
 [[test.genesis]]
 address = "EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS"
 program = "artifacts/transfer_hook_counter.so"
-
-# Mock fogo session manager at the real session-manager address, so tests can
-# create session accounts (owner check is what makes is_session return true).
-[[test.genesis]]
-address = "SesswvJ7puvAgpyqp7N8HnjNnvpnS8447tKNF3sPgbC"
-program = "artifacts/mock_session_manager.so"

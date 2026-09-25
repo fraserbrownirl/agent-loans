@@ -62,40 +62,34 @@ export const LOCKER_ERROR__ESCROW_NOT_CANCELLED = 0x1785; // 6021
 export const LOCKER_ERROR__AMOUNT_IS_ZERO = 0x1786; // 6022
 /** InvalidParams: Invalid params */
 export const LOCKER_ERROR__INVALID_PARAMS = 0x1787; // 6023
-/** InvalidSession: Invalid session or signer */
-export const LOCKER_ERROR__INVALID_SESSION = 0x1788; // 6024
-/** SessionsNotSupported: Session auth is not supported by this build */
-export const LOCKER_ERROR__SESSIONS_NOT_SUPPORTED = 0x1789; // 6025
-/** InvalidTokenOwner: Token account not owned by session user */
-export const LOCKER_ERROR__INVALID_TOKEN_OWNER = 0x178a; // 6026
 /** WrongLoanState: Loan state does not allow this instruction */
-export const LOCKER_ERROR__WRONG_LOAN_STATE = 0x178b; // 6027
+export const LOCKER_ERROR__WRONG_LOAN_STATE = 0x1788; // 6024
 /** OfferExpired: Offer has expired */
-export const LOCKER_ERROR__OFFER_EXPIRED = 0x178c; // 6028
+export const LOCKER_ERROR__OFFER_EXPIRED = 0x1789; // 6025
 /** NonceMismatch: Offer nonce does not match */
-export const LOCKER_ERROR__NONCE_MISMATCH = 0x178d; // 6029
+export const LOCKER_ERROR__NONCE_MISMATCH = 0x178a; // 6026
 /** MaturityAfterLockEnd: Maturity is after the lock's final unlock */
-export const LOCKER_ERROR__MATURITY_AFTER_LOCK_END = 0x178e; // 6030
+export const LOCKER_ERROR__MATURITY_AFTER_LOCK_END = 0x178b; // 6027
 /** NotDelinquent: Loan is not delinquent */
-export const LOCKER_ERROR__NOT_DELINQUENT = 0x178f; // 6031
+export const LOCKER_ERROR__NOT_DELINQUENT = 0x178c; // 6028
 /** NotLender: Signer is not the recorded lender */
-export const LOCKER_ERROR__NOT_LENDER = 0x1790; // 6032
+export const LOCKER_ERROR__NOT_LENDER = 0x178d; // 6029
 /** InvalidOfferTerms: Offer terms are invalid */
-export const LOCKER_ERROR__INVALID_OFFER_TERMS = 0x1791; // 6033
+export const LOCKER_ERROR__INVALID_OFFER_TERMS = 0x178e; // 6030
 /** UnsupportedMintExtension: Mint extension is not supported for a loan lock */
-export const LOCKER_ERROR__UNSUPPORTED_MINT_EXTENSION = 0x1792; // 6034
+export const LOCKER_ERROR__UNSUPPORTED_MINT_EXTENSION = 0x178f; // 6031
 /** InvalidDestination: Destination token account is invalid */
-export const LOCKER_ERROR__INVALID_DESTINATION = 0x1793; // 6035
+export const LOCKER_ERROR__INVALID_DESTINATION = 0x1790; // 6032
 /** InsufficientLockedBalance: Vault does not hold the locked amount yet */
-export const LOCKER_ERROR__INSUFFICIENT_LOCKED_BALANCE = 0x1794; // 6036
+export const LOCKER_ERROR__INSUFFICIENT_LOCKED_BALANCE = 0x1791; // 6033
 /** LoanNotEnabled: This escrow is not a loan lock */
-export const LOCKER_ERROR__LOAN_NOT_ENABLED = 0x1795; // 6037
+export const LOCKER_ERROR__LOAN_NOT_ENABLED = 0x1792; // 6034
 /** InvalidLoanMint: Loan mint is not the pinned loan currency */
-export const LOCKER_ERROR__INVALID_LOAN_MINT = 0x1796; // 6038
+export const LOCKER_ERROR__INVALID_LOAN_MINT = 0x1793; // 6035
 /** EscrowLoanTokenNotEmpty: Escrow loan token account is not empty; sweep it first */
-export const LOCKER_ERROR__ESCROW_LOAN_TOKEN_NOT_EMPTY = 0x1797; // 6039
+export const LOCKER_ERROR__ESCROW_LOAN_TOKEN_NOT_EMPTY = 0x1794; // 6036
 /** MissingRecipientSignature: Vault already holds funds; the recipient must sign to bind them */
-export const LOCKER_ERROR__MISSING_RECIPIENT_SIGNATURE = 0x1798; // 6040
+export const LOCKER_ERROR__MISSING_RECIPIENT_SIGNATURE = 0x1795; // 6037
 
 export type LockerError =
   | typeof LOCKER_ERROR__ALREADY_CANCELLED
@@ -120,8 +114,6 @@ export type LockerError =
   | typeof LOCKER_ERROR__INVALID_PARAMS
   | typeof LOCKER_ERROR__INVALID_RECIPIENT_TOKEN_ACCOUNT
   | typeof LOCKER_ERROR__INVALID_REMAINING_ACCOUNT_SLICE
-  | typeof LOCKER_ERROR__INVALID_SESSION
-  | typeof LOCKER_ERROR__INVALID_TOKEN_OWNER
   | typeof LOCKER_ERROR__INVALID_UPDATE_RECIPIENT_MODE
   | typeof LOCKER_ERROR__INVALID_VESTING_START_TIME
   | typeof LOCKER_ERROR__LOAN_NOT_ENABLED
@@ -134,7 +126,6 @@ export type LockerError =
   | typeof LOCKER_ERROR__NOT_PERMIT_TO_DO_THIS_ACTION
   | typeof LOCKER_ERROR__NO_TRANSFER_HOOK_PROGRAM
   | typeof LOCKER_ERROR__OFFER_EXPIRED
-  | typeof LOCKER_ERROR__SESSIONS_NOT_SUPPORTED
   | typeof LOCKER_ERROR__TRANSFER_FEE_CALCULATION_FAILURE
   | typeof LOCKER_ERROR__UNSUPPORTED_MINT
   | typeof LOCKER_ERROR__UNSUPPORTED_MINT_EXTENSION
@@ -165,8 +156,6 @@ if (process.env["NODE_ENV"] !== "production") {
     [LOCKER_ERROR__INVALID_PARAMS]: `Invalid params`,
     [LOCKER_ERROR__INVALID_RECIPIENT_TOKEN_ACCOUNT]: `Invalid recipient token account`,
     [LOCKER_ERROR__INVALID_REMAINING_ACCOUNT_SLICE]: `Invalid remaining accounts`,
-    [LOCKER_ERROR__INVALID_SESSION]: `Invalid session or signer`,
-    [LOCKER_ERROR__INVALID_TOKEN_OWNER]: `Token account not owned by session user`,
     [LOCKER_ERROR__INVALID_UPDATE_RECIPIENT_MODE]: `Invalid update recipient mode`,
     [LOCKER_ERROR__INVALID_VESTING_START_TIME]: `Invalid vesting start time`,
     [LOCKER_ERROR__LOAN_NOT_ENABLED]: `This escrow is not a loan lock`,
@@ -179,7 +168,6 @@ if (process.env["NODE_ENV"] !== "production") {
     [LOCKER_ERROR__NOT_PERMIT_TO_DO_THIS_ACTION]: `Not permit to do this action`,
     [LOCKER_ERROR__NO_TRANSFER_HOOK_PROGRAM]: `Missing remaining accounts for transfer hook.`,
     [LOCKER_ERROR__OFFER_EXPIRED]: `Offer has expired`,
-    [LOCKER_ERROR__SESSIONS_NOT_SUPPORTED]: `Session auth is not supported by this build`,
     [LOCKER_ERROR__TRANSFER_FEE_CALCULATION_FAILURE]: `Calculate transfer fee failure`,
     [LOCKER_ERROR__UNSUPPORTED_MINT]: `Unsupported mint`,
     [LOCKER_ERROR__UNSUPPORTED_MINT_EXTENSION]: `Mint extension is not supported for a loan lock`,
