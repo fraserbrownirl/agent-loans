@@ -90,8 +90,14 @@ pub struct OpenLockCtx<'info> {
 
     pub token_mint: Box<InterfaceAccount<'info, Mint>>,
 
+    /// init_if_needed, not init: the funding flow tells wallets to create
+    /// this ATA and transfer into it, so it can already exist — a racing or
+    /// retried deposit, a griefer pre-creating it to brick the schedule, or
+    /// an orphan left by a cancelled predecessor of this exact schedule (the
+    /// re-opened escrow PDA is the ATA's authority, so the balance
+    /// re-attaches to this lock).
     #[account(
-        init,
+        init_if_needed,
         payer = payer,
         associated_token::mint = token_mint,
         associated_token::authority = escrow,
@@ -107,8 +113,9 @@ pub struct OpenLockCtx<'info> {
 
     /// Repayments accumulate here; settle pays the lender from it. A plain
     /// token transfer to this address is a repayment — no instruction needed.
+    /// init_if_needed for the same reason as escrow_token above.
     #[account(
-        init,
+        init_if_needed,
         payer = payer,
         associated_token::mint = loan_mint,
         associated_token::authority = escrow,
@@ -261,9 +268,13 @@ pub struct CancelUnfundedCtx<'info> {
     )]
     pub escrow_token: Box<InterfaceAccount<'info, TokenAccount>>,
 
-    /// CHECK: rent and any tokens return here.
+    /// Rent and any tokens return here — and only the recipient may cancel.
+    /// A permissionless cancel lets any wallet close the escrow while a
+    /// funding transfer is in flight: the late deposit re-creates the vault
+    /// ATA under the dead escrow PDA, stranding the collateral and bricking
+    /// the schedule.
     #[account(mut)]
-    pub recipient: UncheckedAccount<'info>,
+    pub recipient: Signer<'info>,
 
     #[account(
         mut,

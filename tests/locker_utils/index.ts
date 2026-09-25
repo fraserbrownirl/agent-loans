@@ -1025,6 +1025,13 @@ export async function closeVestingEscrow(params: CloseVestingEscrowParams) {
       escrowToken
     );
     expect(escrowTokenState).eq(null);
+    // The terminal path must leave ZERO program-owned accounts: the loan
+    // ATA closes with the escrow too.
+    if (escrowLoanToken) {
+      let escrowLoanTokenState =
+        await program.provider.connection.getAccountInfo(escrowLoanToken);
+      expect(escrowLoanTokenState).eq(null);
+    }
   }
 }
 

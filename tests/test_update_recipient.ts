@@ -318,56 +318,22 @@ describe("Update recipient", () => {
       isAssertion: true,
     });
 
-    it("Update both recipient and recipient endpoint", async () => {
-      console.log("Create vesting plan");
-      const program = createLockerProgram(new anchor.Wallet(UserKP));
-      let currentBlockTime = await getCurrentBlockTime(
-        program.provider.connection
-      );
-      const cliffTime = new BN(currentBlockTime).add(new BN(5));
-      let escrow = await createVestingPlan({
-        ownerKeypair: UserKP,
-        tokenMint: TOKEN,
-        vestingStartTime: new BN(0),
-        isAssertion: true,
-        cliffTime,
-        frequency: new BN(1),
-        cliffUnlockAmount: new BN(100_000),
-        amountPerPeriod: new BN(50_000),
-        numberOfPeriod: new BN(2),
-        recipient: RecipientKP.publicKey,
-        updateRecipientMode: 3,
-        cancelMode: 0,
-      });
+    console.log("Update recipient with bigger email size");
+    await updateRecipient({
+      escrow,
+      newRecipient: RecipientKP.publicKey,
+      isAssertion: true,
+      signer: UserKP,
+      newRecipientEmail: "maximillian@raccoons.dev",
+    });
 
-      console.log("Create escrow metadata");
-      await createEscrowMetadata({
-        escrow,
-        name: "Jupiter lock",
-        description: "This is jupiter lock",
-        creatorEmail: "andrew@raccoons.dev",
-        recipientEmail: "max@raccoons.dev",
-        creator: UserKP,
-        isAssertion: true,
-      });
-
-      console.log("Update recipient with bigger email size");
-      await updateRecipient({
-        escrow,
-        newRecipient: RecipientKP.publicKey,
-        isAssertion: true,
-        signer: UserKP,
-        newRecipientEmail: "maximillian@raccoons.dev",
-      });
-
-      console.log("Update recipient with smaller email size");
-      await updateRecipient({
-        escrow,
-        newRecipient: RecipientKP.publicKey,
-        isAssertion: true,
-        signer: UserKP,
-        newRecipientEmail: "max@raccoons.dev",
-      });
+    console.log("Update recipient with smaller email size");
+    await updateRecipient({
+      escrow,
+      newRecipient: RecipientKP.publicKey,
+      isAssertion: true,
+      signer: UserKP,
+      newRecipientEmail: "max@raccoons.dev",
     });
   });
 });

@@ -20,6 +20,7 @@ import {
   SolanaError,
   transformEncoder,
   type AccountMeta,
+  type AccountSignerMeta,
   type Address,
   type FixedSizeCodec,
   type FixedSizeDecoder,
@@ -30,12 +31,14 @@ import {
   type ReadonlyAccount,
   type ReadonlyUint8Array,
   type WritableAccount,
+  type WritableSignerAccount,
 } from "@solana/kit";
 import {
   getAccountMetaFactory,
   getAddressFromResolvedInstructionAccount,
   type InstructionAccountInput,
   type InstructionAccountInputAddress,
+  type InstructionSignerInput,
   type ResolvedInstructionAccount,
   type ResolvedInstructionAccountMeta,
 } from "@solana/program-client-core";
@@ -79,7 +82,8 @@ export type CancelUnfundedInstruction<
         ? WritableAccount<TAccountEscrowToken>
         : TAccountEscrowToken,
       TAccountRecipient extends string
-        ? WritableAccount<TAccountRecipient>
+        ? WritableSignerAccount<TAccountRecipient> &
+            AccountSignerMeta<TAccountRecipient>
         : TAccountRecipient,
       TAccountRecipientToken extends string
         ? WritableAccount<TAccountRecipientToken>
@@ -133,7 +137,7 @@ export type CancelUnfundedAsyncInput<
   TAccountEscrow extends InstructionAccountInput = InstructionAccountInput,
   TAccountTokenMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountEscrowToken extends InstructionAccountInput = InstructionAccountInput,
-  TAccountRecipient extends InstructionAccountInput = InstructionAccountInput,
+  TAccountRecipient extends InstructionSignerInput = InstructionSignerInput,
   TAccountRecipientToken extends InstructionAccountInput =
     InstructionAccountInput,
   TAccountLoanMint extends InstructionAccountInput = InstructionAccountInput,
@@ -147,6 +151,13 @@ export type CancelUnfundedAsyncInput<
   escrow: TAccountEscrow;
   tokenMint: TAccountTokenMint;
   escrowToken?: TAccountEscrowToken;
+  /**
+   * Rent and any tokens return here — and only the recipient may cancel.
+   * A permissionless cancel lets any wallet close the escrow while a
+   * funding transfer is in flight: the late deposit re-creates the vault
+   * ATA under the dead escrow PDA, stranding the collateral and bricking
+   * the schedule.
+   */
   recipient: TAccountRecipient;
   recipientToken: TAccountRecipientToken;
   loanMint: TAccountLoanMint;
@@ -164,7 +175,7 @@ export async function getCancelUnfundedInstructionAsync<
   TAccountEscrow extends InstructionAccountInput,
   TAccountTokenMint extends InstructionAccountInput,
   TAccountEscrowToken extends InstructionAccountInput,
-  TAccountRecipient extends InstructionAccountInput,
+  TAccountRecipient extends InstructionSignerInput,
   TAccountRecipientToken extends InstructionAccountInput,
   TAccountLoanMint extends InstructionAccountInput,
   TAccountEscrowLoanToken extends InstructionAccountInput,
@@ -246,7 +257,7 @@ export async function getCancelUnfundedInstructionAsync<
     },
     recipient: {
       value: input.recipient ?? null,
-      isSigner: false,
+      isSigner: true,
       isWritable: true,
     },
     recipientToken: {
@@ -401,7 +412,7 @@ export type CancelUnfundedInput<
   TAccountEscrow extends InstructionAccountInput = InstructionAccountInput,
   TAccountTokenMint extends InstructionAccountInput = InstructionAccountInput,
   TAccountEscrowToken extends InstructionAccountInput = InstructionAccountInput,
-  TAccountRecipient extends InstructionAccountInput = InstructionAccountInput,
+  TAccountRecipient extends InstructionSignerInput = InstructionSignerInput,
   TAccountRecipientToken extends InstructionAccountInput =
     InstructionAccountInput,
   TAccountLoanMint extends InstructionAccountInput = InstructionAccountInput,
@@ -415,6 +426,13 @@ export type CancelUnfundedInput<
   escrow: TAccountEscrow;
   tokenMint: TAccountTokenMint;
   escrowToken: TAccountEscrowToken;
+  /**
+   * Rent and any tokens return here — and only the recipient may cancel.
+   * A permissionless cancel lets any wallet close the escrow while a
+   * funding transfer is in flight: the late deposit re-creates the vault
+   * ATA under the dead escrow PDA, stranding the collateral and bricking
+   * the schedule.
+   */
   recipient: TAccountRecipient;
   recipientToken: TAccountRecipientToken;
   loanMint: TAccountLoanMint;
@@ -432,7 +450,7 @@ export function getCancelUnfundedInstruction<
   TAccountEscrow extends InstructionAccountInput,
   TAccountTokenMint extends InstructionAccountInput,
   TAccountEscrowToken extends InstructionAccountInput,
-  TAccountRecipient extends InstructionAccountInput,
+  TAccountRecipient extends InstructionSignerInput,
   TAccountRecipientToken extends InstructionAccountInput,
   TAccountLoanMint extends InstructionAccountInput,
   TAccountEscrowLoanToken extends InstructionAccountInput,
@@ -512,7 +530,7 @@ export function getCancelUnfundedInstruction<
     },
     recipient: {
       value: input.recipient ?? null,
-      isSigner: false,
+      isSigner: true,
       isWritable: true,
     },
     recipientToken: {
@@ -620,6 +638,13 @@ export type ParsedCancelUnfundedInstruction<
     escrow: TAccountMetas[0];
     tokenMint: TAccountMetas[1];
     escrowToken: TAccountMetas[2];
+    /**
+     * Rent and any tokens return here — and only the recipient may cancel.
+     * A permissionless cancel lets any wallet close the escrow while a
+     * funding transfer is in flight: the late deposit re-creates the vault
+     * ATA under the dead escrow PDA, stranding the collateral and bricking
+     * the schedule.
+     */
     recipient: TAccountMetas[3];
     recipientToken: TAccountMetas[4];
     loanMint: TAccountMetas[5];

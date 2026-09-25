@@ -64,15 +64,18 @@ build/verifiable: ## Build verifiable binary in Docker
 # every test passes — an always-red gate trains people to judge by
 # eyeball. Run ts-mocha with the two env vars anchor would set; the exit
 # code is the suite's, i.e. truthful. The validator's --bpf-program set
-# mirrors the [[test.genesis]] entries in Anchor.toml.
+# mirrors the [[test.genesis]] entries in Anchor.toml. The validator is
+# killed by PID, never pkill — a developer's own validator on the same
+# machine is not this gate's to kill.
 TEST_VALIDATOR := solana-test-validator --reset --quiet \
 	--bpf-program $(PROGRAM_ID_localnet) target/deploy/locker.so \
 	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so \
 	--bpf-program SesswvJ7puvAgpyqp7N8HnjNnvpnS8447tKNF3sPgbC artifacts/mock_session_manager.so
+TEST_VALIDATOR_PID := /tmp/locker-test-validator.pid
 
-test: build/localnet ## Run all tests
-	@pkill -f solana-test-validator 2>/dev/null; sleep 1; true
-	@$(TEST_VALIDATOR) > /tmp/locker-test-validator.log 2>&1 & \
+test: build/localnet ## Run all tests (anchor suite + freshness + server units)
+	@if [ -f $(TEST_VALIDATOR_PID) ]; then kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); sleep 1; fi
+	@$(TEST_VALIDATOR) > /tmp/locker-test-validator.log 2>&1 & echo $$! > $(TEST_VALIDATOR_PID); \
 	 for i in $$(seq 1 30); do \
 	   solana airdrop 100 $$(solana address -k .keys/authority.json) --url http://127.0.0.1:8899 >/dev/null 2>&1 && break; \
 	   sleep 1; \
@@ -80,13 +83,34 @@ test: build/localnet ## Run all tests
 	 ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 ANCHOR_WALLET=.keys/authority.json \
 	 NO_DNA=1 npm run test:ts; \
 	 status=$$?; \
-	 pkill -f solana-test-validator; \
+	 kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); \
+	 if [ $$status -eq 0 ]; then $(MAKE) test/freshness || status=$$?; fi; \
+	 if [ $$status -eq 0 ]; then $(MAKE) test/server || status=$$?; fi; \
 	 exit $$status
 
 test/unit: ## Run unit tests only (localnet + default + mainnet pin configs)
 	cargo test --features localnet
 	cargo test -p locker
 	cargo test -p locker --features mainnet
+
+test/server: ## Server unit tests (events cursor, decode guard, batch ceiling)
+	cd server && npx tsx test/events.test.ts
+	cd server && npx tsx test/decode-guard.test.ts
+	cd server && npx tsx test/batch.test.ts
+
+# The committed SDK artifacts must match a fresh regeneration, so a stale
+# artifact can never ship green. The IDL is feature-independent (verified
+# by audit 2026-09-25-claude-fabel), so the localnet build's IDL is a valid
+# reference. Codama regenerates into the working tree; a content-hash
+# before/after comparison fails the gate when that changes anything.
+test/freshness: ## Fail if committed IDL / Codama client differ from regeneration
+	@test -f target/idl/locker.json || { echo "no target/idl/locker.json — run a build first"; exit 1; }
+	@cmp -s target/idl/locker.json sdk/artifacts/locker.json || { echo "sdk/artifacts/locker.json is stale — run: cp target/idl/locker.json sdk/artifacts/"; exit 1; }
+	@before=$$(find clients/ts/locker/src/generated -type f | sort | xargs shasum | shasum | awk '{print $$1}'); \
+	 npx codama run js >/dev/null 2>&1; \
+	 after=$$(find clients/ts/locker/src/generated -type f | sort | xargs shasum | shasum | awk '{print $$1}'); \
+	 if [ "$$before" != "$$after" ]; then echo "Codama client is stale — run: npx codama run js and commit"; exit 1; fi
+	@echo "freshness: IDL and Codama client match regeneration"
 
 # Code Quality
 

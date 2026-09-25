@@ -89,7 +89,15 @@
         },
         {
           "name": "recipient",
+          "docs": [
+            "Rent and any tokens return here — and only the recipient may cancel.",
+            "A permissionless cancel lets any wallet close the escrow while a",
+            "funding transfer is in flight: the late deposit re-creates the vault",
+            "ATA under the dead escrow PDA, stranding the collateral and bricking",
+            "the schedule."
+          ],
           "writable": true,
+          "signer": true,
           "relations": [
             "escrow"
           ]
@@ -3054,6 +3062,14 @@
         },
         {
           "name": "escrow_token",
+          "docs": [
+            "init_if_needed, not init: the funding flow tells wallets to create",
+            "this ATA and transfer into it, so it can already exist — a racing or",
+            "retried deposit, a griefer pre-creating it to brick the schedule, or",
+            "an orphan left by a cancelled predecessor of this exact schedule (the",
+            "re-opened escrow PDA is the ATA's authority, so the balance",
+            "re-attaches to this lock)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -3122,7 +3138,8 @@
           "name": "escrow_loan_token",
           "docs": [
             "Repayments accumulate here; settle pays the lender from it. A plain",
-            "token transfer to this address is a repayment — no instruction needed."
+            "token transfer to this address is a repayment — no instruction needed.",
+            "init_if_needed for the same reason as escrow_token above."
           ],
           "writable": true,
           "pda": {

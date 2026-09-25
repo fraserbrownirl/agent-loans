@@ -240,6 +240,14 @@ export type OpenLockAsyncInput<
   base: TAccountBase;
   escrow?: TAccountEscrow;
   tokenMint: TAccountTokenMint;
+  /**
+   * init_if_needed, not init: the funding flow tells wallets to create
+   * this ATA and transfer into it, so it can already exist — a racing or
+   * retried deposit, a griefer pre-creating it to brick the schedule, or
+   * an orphan left by a cancelled predecessor of this exact schedule (the
+   * re-opened escrow PDA is the ATA's authority, so the balance
+   * re-attaches to this lock).
+   */
   escrowToken?: TAccountEscrowToken;
   recipient: TAccountRecipient;
   /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
@@ -247,6 +255,7 @@ export type OpenLockAsyncInput<
   /**
    * Repayments accumulate here; settle pays the lender from it. A plain
    * token transfer to this address is a repayment — no instruction needed.
+   * init_if_needed for the same reason as escrow_token above.
    */
   escrowLoanToken?: TAccountEscrowLoanToken;
   loanTokenProgram?: TAccountLoanTokenProgram;
@@ -632,6 +641,14 @@ export type OpenLockInput<
   base: TAccountBase;
   escrow: TAccountEscrow;
   tokenMint: TAccountTokenMint;
+  /**
+   * init_if_needed, not init: the funding flow tells wallets to create
+   * this ATA and transfer into it, so it can already exist — a racing or
+   * retried deposit, a griefer pre-creating it to brick the schedule, or
+   * an orphan left by a cancelled predecessor of this exact schedule (the
+   * re-opened escrow PDA is the ATA's authority, so the balance
+   * re-attaches to this lock).
+   */
   escrowToken: TAccountEscrowToken;
   recipient: TAccountRecipient;
   /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
@@ -639,6 +656,7 @@ export type OpenLockInput<
   /**
    * Repayments accumulate here; settle pays the lender from it. A plain
    * token transfer to this address is a repayment — no instruction needed.
+   * init_if_needed for the same reason as escrow_token above.
    */
   escrowLoanToken: TAccountEscrowLoanToken;
   loanTokenProgram?: TAccountLoanTokenProgram;
@@ -938,6 +956,14 @@ export type ParsedOpenLockInstruction<
     base: TAccountMetas[1];
     escrow: TAccountMetas[2];
     tokenMint: TAccountMetas[3];
+    /**
+     * init_if_needed, not init: the funding flow tells wallets to create
+     * this ATA and transfer into it, so it can already exist — a racing or
+     * retried deposit, a griefer pre-creating it to brick the schedule, or
+     * an orphan left by a cancelled predecessor of this exact schedule (the
+     * re-opened escrow PDA is the ATA's authority, so the balance
+     * re-attaches to this lock).
+     */
     escrowToken: TAccountMetas[4];
     recipient: TAccountMetas[5];
     /** Loan currency mint (USDC). Pinned per build; always classic SPL. */
@@ -945,6 +971,7 @@ export type ParsedOpenLockInstruction<
     /**
      * Repayments accumulate here; settle pays the lender from it. A plain
      * token transfer to this address is a repayment — no instruction needed.
+     * init_if_needed for the same reason as escrow_token above.
      */
     escrowLoanToken: TAccountMetas[7];
     loanTokenProgram: TAccountMetas[8];

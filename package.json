@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "test:ts": "ts-mocha -p ./tsconfig.json -t 1000000 'tests/test_*.ts' 'tests/test_v2/*.ts' 'tests/test_root_escrow/*.ts'",
+    "test:ts": "node tests/run-gate.mjs",
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check"
   },

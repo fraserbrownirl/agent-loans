@@ -3,6 +3,7 @@ import { BN, Wallet, web3 } from "@coral-xyz/anchor";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   createAssociatedTokenAccountIdempotent,
+  createAssociatedTokenAccountInstruction,
   createInitializeMint2Instruction,
   createInitializePermanentDelegateInstruction,
   createMint,
@@ -280,6 +281,7 @@ describe("loan", () => {
           recipientToken,
           tokenProgram: TOKEN_PROGRAM_ID,
         })
+        .signers([recipient])
         .rpc();
       assert.fail("idle lock must not cancel");
     } catch (err) {
@@ -708,6 +710,7 @@ describe("loan", () => {
         loanTokenProgram: TOKEN_PROGRAM_ID,
         tokenProgram: TOKEN_PROGRAM_ID,
       })
+      .signers([recipient])
       .rpc();
     const after = await getAccount(provider.connection, recipientToken);
     assert.equal(Number(after.amount - before.amount), 123_456);
@@ -721,6 +724,179 @@ describe("loan", () => {
 
     const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
     assert.equal(reopened.escrow.toBase58(), lock.escrow.toBase58());
+  });
+
+  it("cancel_unfunded rejects anyone but the recipient", async () => {
+    const fixedStart = Math.floor(Date.now() / 1000);
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
+    const stranger = (await createAndFundWallet(provider.connection)).keypair;
+
+    // Naming the real recipient but signing as a stranger: the recipient's
+    // signature is required, so the transaction never reaches the program.
+    try {
+      await program.methods
+        .cancelUnfunded()
+        .accounts({
+          escrow: lock.escrow,
+          tokenMint: mint,
+          escrowToken: lock.escrowToken,
+          recipient: recipient.publicKey,
+          recipientToken,
+          loanMint,
+          escrowLoanToken: escrowLoanToken(lock.escrow),
+          loanTokenProgram: TOKEN_PROGRAM_ID,
+          tokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .signers([stranger])
+        .rpc();
+      assert.fail("cancel without the recipient's signature must fail");
+    } catch (err) {
+      // anchor-ts preflight: "unknown signer"; the runtime: "signature
+      // verification failure". Both prove the recipient must sign.
+      assert.match(String(err).toLowerCase(), /signer|signature/);
+    }
+
+    // Signing as a stranger and naming themselves recipient: has_one.
+    const strangerToken = await createAssociatedTokenAccountIdempotent(
+      provider.connection,
+      payer,
+      mint,
+      stranger.publicKey
+    );
+    try {
+      await program.methods
+        .cancelUnfunded()
+        .accounts({
+          escrow: lock.escrow,
+          tokenMint: mint,
+          escrowToken: lock.escrowToken,
+          recipient: stranger.publicKey,
+          recipientToken: strangerToken,
+          loanMint,
+          escrowLoanToken: escrowLoanToken(lock.escrow),
+          loanTokenProgram: TOKEN_PROGRAM_ID,
+          tokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .signers([stranger])
+        .rpc();
+      assert.fail("cancel naming a stranger as recipient must fail");
+    } catch (err) {
+      assert.include(String(err), "ConstraintHasOne");
+    }
+
+    // The lock is untouched: still on-chain, still Unfunded.
+    const s = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal((s as any).loanState, 4); // Unfunded
+  });
+
+  it("recovers funding that lands after a cancel when the schedule re-opens", async () => {
+    const fixedStart = Math.floor(Date.now() / 1000);
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
+
+    // The recipient cancels their own unfunded lock (signed — N1).
+    await program.methods
+      .cancelUnfunded()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mint,
+        escrowToken: lock.escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken,
+        loanMint,
+        escrowLoanToken: escrowLoanToken(lock.escrow),
+        loanTokenProgram: TOKEN_PROGRAM_ID,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([recipient])
+      .rpc();
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrow));
+    assert.isNull(await provider.connection.getAccountInfo(lock.escrowToken));
+
+    // A funding transfer already in flight lands AFTER the cancel — the
+    // wallet creates the vault ATA for the closed escrow PDA and deposits
+    // the full collateral, exactly as /prepare instructs wallet tools.
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        createAssociatedTokenAccountInstruction(
+          payer.publicKey,
+          lock.escrowToken,
+          lock.escrow,
+          mint
+        )
+      ),
+      [payer]
+    );
+    await mintTo(
+      provider.connection,
+      payer,
+      mint,
+      lock.escrowToken,
+      mintAuthority,
+      BigInt(total.toString())
+    );
+
+    // Re-opening the identical schedule re-attaches the orphaned vault:
+    // the re-created escrow PDA is its authority, so the balance becomes
+    // this lock's collateral. Pre-fix this open_lock failed at init and
+    // the deposit was stranded under a dead PDA.
+    const reopened = await openLockWith(mint, TOKEN_PROGRAM_ID, 1, DEFAULT_BOUNDS, null, fixedStart);
+    assert.equal(reopened.escrow.toBase58(), lock.escrow.toBase58());
+    const vault = await getAccount(provider.connection, lock.escrowToken);
+    assert.equal(vault.amount.toString(), total.toString());
+
+    // The lock confirms — the late funding is recovered as collateral.
+    await program.methods
+      .confirmLock()
+      .accounts({
+        escrow: lock.escrow,
+        tokenMint: mint,
+        escrowToken: lock.escrowToken,
+        recipient: recipient.publicKey,
+        recipientToken,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .rpc();
+    const s = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal((s as any).loanState, 0); // Idle
+  });
+
+  it("opens a lock whose vault and loan ATAs were pre-created", async () => {
+    // A griefer derives the schedule from public /prepare output and
+    // creates both ATAs BEFORE open_lock. Pre-fix the vault init failed
+    // and the schedule was bricked; init_if_needed makes the pre-created
+    // accounts attach instead.
+    const fixedStart = Math.floor(Date.now() / 1000);
+    const salt = 7;
+    const start = new BN(fixedStart + salt);
+    const cliff = new BN(fixedStart + salt + 40 * DAY);
+    const hash = scheduleHash(
+      recipient.publicKey, mint, start, cliff, new BN(DAY),
+      cliffAmount, perPeriod, periods, recipient.publicKey, DEFAULT_BOUNDS
+    );
+    const [base] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("base"), recipient.publicKey.toBuffer(), mint.toBuffer(), hash],
+      PROGRAM_ID
+    );
+    const [escrow] = web3.PublicKey.findProgramAddressSync(
+      [Buffer.from("escrow"), base.toBuffer()],
+      PROGRAM_ID
+    );
+    const vault = getAssociatedTokenAddressSync(mint, escrow, true);
+    const loanAta = getAssociatedTokenAddressSync(loanMint, escrow, true);
+    await sendAndConfirmTransaction(
+      provider.connection,
+      new Transaction().add(
+        createAssociatedTokenAccountInstruction(payer.publicKey, vault, escrow, mint),
+        createAssociatedTokenAccountInstruction(payer.publicKey, loanAta, escrow, loanMint)
+      ),
+      [payer]
+    );
+
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, salt, DEFAULT_BOUNDS, null, fixedStart);
+    assert.equal(lock.escrow.toBase58(), escrow.toBase58());
+    const s = await program.account.vestingEscrow.fetch(lock.escrow);
+    assert.equal((s as any).loanState, 4); // Unfunded
   });
 
   it("rejects a stale fill nonce and bumps the nonce on re-publish", async () => {
