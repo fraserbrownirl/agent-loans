@@ -93,10 +93,11 @@ test/unit: ## Run unit tests only (localnet + default + mainnet pin configs)
 	cargo test -p locker
 	cargo test -p locker --features mainnet
 
-test/server: ## Server unit tests (events cursor, decode guard, batch ceiling) + test lint
+test/server: ## Server unit tests (events cursor, decode guard, batch ceiling, loans metrics) + test lint
 	cd server && npx tsx test/events.test.ts
 	cd server && npx tsx test/decode-guard.test.ts
 	cd server && npx tsx test/batch.test.ts
+	cd server && npx tsx test/loans.test.ts
 	cd server && npx eslint test/
 
 # The committed SDK artifacts must match a fresh regeneration, so a stale

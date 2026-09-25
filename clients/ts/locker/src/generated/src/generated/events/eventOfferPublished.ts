@@ -21,8 +21,6 @@ import {
   getI64Encoder,
   getStructDecoder,
   getStructEncoder,
-  getU16Decoder,
-  getU16Encoder,
   getU64Decoder,
   getU64Encoder,
   type Address,
@@ -48,8 +46,6 @@ export type EventOfferPublishedEvent = {
   repayAmount: bigint;
   maturity: bigint;
   offerExpiry: bigint;
-  floorBps: number;
-  floorCliffSecs: bigint;
 };
 
 export type EventOfferPublishedEventArgs = {
@@ -59,8 +55,6 @@ export type EventOfferPublishedEventArgs = {
   repayAmount: number | bigint;
   maturity: number | bigint;
   offerExpiry: number | bigint;
-  floorBps: number;
-  floorCliffSecs: number | bigint;
 };
 
 /** Gets the encoder for {@link EventOfferPublishedEventArgs} event data. */
@@ -73,8 +67,6 @@ export function getEventOfferPublishedEventEncoder(): FixedSizeEncoder<EventOffe
       ["repayAmount", getU64Encoder()],
       ["maturity", getI64Encoder()],
       ["offerExpiry", getI64Encoder()],
-      ["floorBps", getU16Encoder()],
-      ["floorCliffSecs", getU64Encoder()],
     ]),
     [getConstantEncoder(EVENT_OFFER_PUBLISHED_EVENT_DISCRIMINATOR)],
   );
@@ -90,8 +82,6 @@ export function getEventOfferPublishedEventDecoder(): FixedSizeDecoder<EventOffe
       ["repayAmount", getU64Decoder()],
       ["maturity", getI64Decoder()],
       ["offerExpiry", getI64Decoder()],
-      ["floorBps", getU16Decoder()],
-      ["floorCliffSecs", getU64Decoder()],
     ]),
     [getConstantDecoder(EVENT_OFFER_PUBLISHED_EVENT_DISCRIMINATOR)],
   );

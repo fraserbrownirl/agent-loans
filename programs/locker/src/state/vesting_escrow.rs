@@ -42,12 +42,6 @@ pub enum LoanState {
 }
 
 pub const MAX_OFFER_EXPIRY_SECS: i64 = 7 * 24 * 60 * 60;
-/// Seven days on a release build. Localnet tests use two seconds so a floor breach does not wait a week.
-pub const MIN_FLOOR_CLIFF_SECS: u64 = if cfg!(feature = "localnet") {
-    2
-} else {
-    7 * 24 * 60 * 60
-};
 
 #[account(zero_copy)]
 #[derive(Default, InitSpace, Debug)]
@@ -94,7 +88,10 @@ pub struct VestingEscrow {
     pub loan_state: u8,
     /// Set only by open_lock. Upstream escrows stay 0 and cannot take a loan.
     pub loan_enabled: u8,
-    /// Share of straight-line repayment that must be met. 0 disables the floor.
+    /// Reserved: repayment-floor share from floor v1. Pinned at 0 — the floor
+    /// was removed from publish/claim but the field stays so the account
+    /// layout is stable and a later version can reclaim it without a
+    /// migration.
     pub floor_bps: u16,
     /// Aligns the following pubkeys and u64s.
     pub padding_loan: [u8; 4],
@@ -106,7 +103,7 @@ pub struct VestingEscrow {
     pub principal: u64,
     /// Loan-mint base units owed in total.
     pub repay_amount: u64,
-    /// Seconds after funding before the floor applies.
+    /// Reserved: floor v1 grace period. Pinned at 0; see floor_bps.
     pub floor_cliff_secs: u64,
     /// Loan-mint base units credited so far.
     pub repaid: u64,
@@ -127,6 +124,7 @@ pub struct VestingEscrow {
     pub max_principal: u64,
     pub min_term_secs: u64,
     pub max_fee_bps: u64,
+    /// Reserved: floor v1 hard bound. Pinned at 0; see floor_bps.
     pub min_floor_cliff_secs: u64,
     /// Loan currency mint, fixed at open_lock and pinned per build
     /// (canonical USDC on mainnet). Repayments accumulate in the escrow's
@@ -232,38 +230,6 @@ impl VestingEscrow {
         self.lender = Pubkey::default();
         self.funded_at = 0;
         self.repaid = 0;
-    }
-
-    /// True when the repayment pace is behind the floor. `now` and `funded_at` are unix seconds.
-    pub fn is_behind_floor(&self, now: i64) -> Result<bool> {
-        if self.floor_bps == 0 {
-            return Ok(false);
-        }
-        let floor_starts = self
-            .funded_at
-            .checked_add(self.floor_cliff_secs as i64)
-            .ok_or(LockerError::MathOverflow)?;
-        if now < floor_starts {
-            return Ok(false);
-        }
-        let term = self
-            .maturity
-            .checked_sub(self.funded_at)
-            .ok_or(LockerError::MathOverflow)?;
-        if term <= 0 {
-            return Ok(false);
-        }
-        let elapsed = now
-            .checked_sub(self.funded_at)
-            .ok_or(LockerError::MathOverflow)?
-            .min(term) as u128;
-        let left = (self.repaid as u128)
-            .safe_mul(10_000)?
-            .safe_mul(term as u128)?;
-        let right = (self.floor_bps as u128)
-            .safe_mul(self.repay_amount as u128)?
-            .safe_mul(elapsed)?;
-        Ok(left < right)
     }
 
     pub fn enforce_claim(&self, recipient_is_signer: bool, destination_owner: Pubkey, recipient: Pubkey) -> Result<()> {
@@ -463,22 +429,6 @@ mod escrow_test {
             assert!(ceiling - seized as u128 <= 1);
             assert!(escrow.total_claimed_amount + seized <= escrow.total_locked().unwrap());
         }
-    }
-
-    #[test]
-    fn floor_matches_the_worked_example() {
-        let mut escrow = VestingEscrow::default();
-        escrow.repay_amount = 33_000_000;
-        escrow.floor_bps = 5_000;
-        escrow.floor_cliff_secs = 7 * 24 * 60 * 60;
-        escrow.funded_at = 0;
-        escrow.maturity = 60 * 24 * 60 * 60;
-        escrow.repaid = 5_000_000;
-        let day_30 = 30 * 24 * 60 * 60;
-        assert!(escrow.is_behind_floor(day_30).unwrap());
-        escrow.repaid = 8_250_000;
-        assert!(!escrow.is_behind_floor(day_30).unwrap());
-        assert!(!escrow.is_behind_floor(5 * 24 * 60 * 60).unwrap());
     }
 
     #[test]

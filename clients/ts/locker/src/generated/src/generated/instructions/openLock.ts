@@ -145,7 +145,6 @@ export type OpenLockInstructionData = {
   maxPrincipal: bigint;
   minTermSecs: bigint;
   maxFeeBps: bigint;
-  minFloorCliffSecs: bigint;
 };
 
 export type OpenLockInstructionDataArgs = {
@@ -164,7 +163,6 @@ export type OpenLockInstructionDataArgs = {
   maxPrincipal: number | bigint;
   minTermSecs: number | bigint;
   maxFeeBps: number | bigint;
-  minFloorCliffSecs: number | bigint;
 };
 
 export function getOpenLockInstructionDataEncoder(): FixedSizeEncoder<OpenLockInstructionDataArgs> {
@@ -181,7 +179,6 @@ export function getOpenLockInstructionDataEncoder(): FixedSizeEncoder<OpenLockIn
       ["maxPrincipal", getU64Encoder()],
       ["minTermSecs", getU64Encoder()],
       ["maxFeeBps", getU64Encoder()],
-      ["minFloorCliffSecs", getU64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: OPEN_LOCK_DISCRIMINATOR }),
   );
@@ -200,7 +197,6 @@ export function getOpenLockInstructionDataDecoder(): FixedSizeDecoder<OpenLockIn
     ["maxPrincipal", getU64Decoder()],
     ["minTermSecs", getU64Decoder()],
     ["maxFeeBps", getU64Decoder()],
-    ["minFloorCliffSecs", getU64Decoder()],
   ]);
 }
 
@@ -278,7 +274,6 @@ export type OpenLockAsyncInput<
   maxPrincipal: OpenLockInstructionDataArgs["maxPrincipal"];
   minTermSecs: OpenLockInstructionDataArgs["minTermSecs"];
   maxFeeBps: OpenLockInstructionDataArgs["maxFeeBps"];
-  minFloorCliffSecs: OpenLockInstructionDataArgs["minFloorCliffSecs"];
 };
 
 export async function getOpenLockInstructionAsync<
@@ -683,7 +678,6 @@ export type OpenLockInput<
   maxPrincipal: OpenLockInstructionDataArgs["maxPrincipal"];
   minTermSecs: OpenLockInstructionDataArgs["minTermSecs"];
   maxFeeBps: OpenLockInstructionDataArgs["maxFeeBps"];
-  minFloorCliffSecs: OpenLockInstructionDataArgs["minFloorCliffSecs"];
 };
 
 export function getOpenLockInstruction<

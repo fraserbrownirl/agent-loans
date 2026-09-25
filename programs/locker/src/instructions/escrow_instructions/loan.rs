@@ -26,7 +26,6 @@ pub struct OpenLockParams {
     pub max_principal: u64,
     pub min_term_secs: u64,
     pub max_fee_bps: u64,
-    pub min_floor_cliff_secs: u64,
 }
 
 impl OpenLockParams {
@@ -53,7 +52,6 @@ impl OpenLockParams {
             &self.max_principal.to_le_bytes(),
             &self.min_term_secs.to_le_bytes(),
             &self.max_fee_bps.to_le_bytes(),
-            &self.min_floor_cliff_secs.to_le_bytes(),
         ])
         .to_bytes()
     }
@@ -65,8 +63,6 @@ pub struct PublishOfferParams {
     pub repay_amount: u64,
     pub maturity: i64,
     pub offer_expiry: i64,
-    pub floor_bps: u16,
-    pub floor_cliff_secs: u64,
 }
 
 #[event_cpi]
@@ -203,7 +199,6 @@ pub fn handle_open_lock(ctx: Context<OpenLockCtx>, params: OpenLockParams) -> Re
     escrow.max_principal = params.max_principal;
     escrow.min_term_secs = params.min_term_secs;
     escrow.max_fee_bps = params.max_fee_bps;
-    escrow.min_floor_cliff_secs = params.min_floor_cliff_secs;
     escrow.loan_mint = ctx.accounts.loan_mint.key();
     Ok(())
 }
@@ -413,11 +408,6 @@ pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferP
         params.maturity >= 0 && (params.maturity as u64) <= final_unlock,
         LockerError::MaturityAfterLockEnd
     );
-    require!(params.floor_bps <= 10_000, LockerError::InvalidOfferTerms);
-    require!(
-        params.floor_cliff_secs >= MIN_FLOOR_CLIFF_SECS,
-        LockerError::InvalidOfferTerms
-    );
     // Hard bounds fixed at open_lock. The earlier checks guarantee
     // maturity > offer_expiry > now, so the term subtraction cannot
     // underflow.
@@ -434,10 +424,6 @@ pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferP
             <= escrow.max_fee_bps as u128 * params.principal as u128,
         LockerError::InvalidOfferTerms
     );
-    require!(
-        params.floor_cliff_secs >= escrow.min_floor_cliff_secs,
-        LockerError::InvalidOfferTerms
-    );
     let remaining = escrow
         .total_locked()?
         .safe_sub(escrow.total_claimed_amount)?
@@ -449,8 +435,6 @@ pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferP
     escrow.repay_amount = params.repay_amount;
     escrow.maturity = params.maturity;
     escrow.offer_expiry = params.offer_expiry;
-    escrow.floor_bps = params.floor_bps;
-    escrow.floor_cliff_secs = params.floor_cliff_secs;
     escrow.lender = Pubkey::default();
     escrow.funded_at = 0;
     escrow.repaid = 0;
@@ -466,8 +450,6 @@ pub fn handle_publish_offer(ctx: Context<PublishOfferCtx>, params: PublishOfferP
         repay_amount: params.repay_amount,
         maturity: params.maturity,
         offer_expiry: params.offer_expiry,
-        floor_bps: params.floor_bps,
-        floor_cliff_secs: params.floor_cliff_secs,
     });
     Ok(())
 }
@@ -803,9 +785,10 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
 
     let mut escrow = ctx.accounts.escrow.load_mut()?;
     let now = Clock::get()?.unix_timestamp;
+    // Maturity is the only delinquency trigger: the buffer rule (maturity <=
+    // final unlock, enforced at publish) keeps collateral locked until then.
     let past_maturity = now >= escrow.maturity && escrow.repaid < escrow.repay_amount;
-    let behind = escrow.is_behind_floor(now)?;
-    require!(past_maturity || behind, LockerError::NotDelinquent);
+    require!(past_maturity, LockerError::NotDelinquent);
 
     let seizure = escrow.seizure_amount()?;
     escrow.seized_amount = escrow.seized_amount.safe_add(seizure)?;

@@ -4901,14 +4901,6 @@
           {
             "name": "offer_expiry",
             "type": "i64"
-          },
-          {
-            "name": "floor_bps",
-            "type": "u16"
-          },
-          {
-            "name": "floor_cliff_secs",
-            "type": "u64"
           }
         ]
       }
@@ -5077,10 +5069,6 @@
           {
             "name": "max_fee_bps",
             "type": "u64"
-          },
-          {
-            "name": "min_floor_cliff_secs",
-            "type": "u64"
           }
         ]
       }
@@ -5105,14 +5093,6 @@
           {
             "name": "offer_expiry",
             "type": "i64"
-          },
-          {
-            "name": "floor_bps",
-            "type": "u16"
-          },
-          {
-            "name": "floor_cliff_secs",
-            "type": "u64"
           }
         ]
       }
@@ -5437,7 +5417,10 @@
           {
             "name": "floor_bps",
             "docs": [
-              "Share of straight-line repayment that must be met. 0 disables the floor."
+              "Reserved: repayment-floor share from floor v1. Pinned at 0 — the floor",
+              "was removed from publish/claim but the field stays so the account",
+              "layout is stable and a later version can reclaim it without a",
+              "migration."
             ],
             "type": "u16"
           },
@@ -5484,7 +5467,7 @@
           {
             "name": "floor_cliff_secs",
             "docs": [
-              "Seconds after funding before the floor applies."
+              "Reserved: floor v1 grace period. Pinned at 0; see floor_bps."
             ],
             "type": "u64"
           },
@@ -5550,6 +5533,9 @@
           },
           {
             "name": "min_floor_cliff_secs",
+            "docs": [
+              "Reserved: floor v1 hard bound. Pinned at 0; see floor_bps."
+            ],
             "type": "u64"
           },
           {

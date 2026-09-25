@@ -93,7 +93,12 @@ export type VestingEscrow = {
   loanState: number;
   /** Set only by open_lock. Upstream escrows stay 0 and cannot take a loan. */
   loanEnabled: number;
-  /** Share of straight-line repayment that must be met. 0 disables the floor. */
+  /**
+   * Reserved: repayment-floor share from floor v1. Pinned at 0 — the floor
+   * was removed from publish/claim but the field stays so the account
+   * layout is stable and a later version can reclaim it without a
+   * migration.
+   */
   floorBps: number;
   /** Aligns the following pubkeys and u64s. */
   paddingLoan: ReadonlyUint8Array;
@@ -105,7 +110,7 @@ export type VestingEscrow = {
   principal: bigint;
   /** Loan-mint base units owed in total. */
   repayAmount: bigint;
-  /** Seconds after funding before the floor applies. */
+  /** Reserved: floor v1 grace period. Pinned at 0; see floor_bps. */
   floorCliffSecs: bigint;
   /** Loan-mint base units credited so far. */
   repaid: bigint;
@@ -128,6 +133,7 @@ export type VestingEscrow = {
   maxPrincipal: bigint;
   minTermSecs: bigint;
   maxFeeBps: bigint;
+  /** Reserved: floor v1 hard bound. Pinned at 0; see floor_bps. */
   minFloorCliffSecs: bigint;
   /**
    * Loan currency mint, fixed at open_lock and pinned per build
@@ -176,7 +182,12 @@ export type VestingEscrowArgs = {
   loanState: number;
   /** Set only by open_lock. Upstream escrows stay 0 and cannot take a loan. */
   loanEnabled: number;
-  /** Share of straight-line repayment that must be met. 0 disables the floor. */
+  /**
+   * Reserved: repayment-floor share from floor v1. Pinned at 0 — the floor
+   * was removed from publish/claim but the field stays so the account
+   * layout is stable and a later version can reclaim it without a
+   * migration.
+   */
   floorBps: number;
   /** Aligns the following pubkeys and u64s. */
   paddingLoan: ReadonlyUint8Array;
@@ -188,7 +199,7 @@ export type VestingEscrowArgs = {
   principal: number | bigint;
   /** Loan-mint base units owed in total. */
   repayAmount: number | bigint;
-  /** Seconds after funding before the floor applies. */
+  /** Reserved: floor v1 grace period. Pinned at 0; see floor_bps. */
   floorCliffSecs: number | bigint;
   /** Loan-mint base units credited so far. */
   repaid: number | bigint;
@@ -211,6 +222,7 @@ export type VestingEscrowArgs = {
   maxPrincipal: number | bigint;
   minTermSecs: number | bigint;
   maxFeeBps: number | bigint;
+  /** Reserved: floor v1 hard bound. Pinned at 0; see floor_bps. */
   minFloorCliffSecs: number | bigint;
   /**
    * Loan currency mint, fixed at open_lock and pinned per build

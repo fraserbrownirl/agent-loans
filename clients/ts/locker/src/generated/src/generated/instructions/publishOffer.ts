@@ -16,8 +16,6 @@ import {
   getI64Encoder,
   getStructDecoder,
   getStructEncoder,
-  getU16Decoder,
-  getU16Encoder,
   getU64Decoder,
   getU64Encoder,
   SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS,
@@ -92,8 +90,6 @@ export type PublishOfferInstructionData = {
   repayAmount: bigint;
   maturity: bigint;
   offerExpiry: bigint;
-  floorBps: number;
-  floorCliffSecs: bigint;
 };
 
 export type PublishOfferInstructionDataArgs = {
@@ -101,8 +97,6 @@ export type PublishOfferInstructionDataArgs = {
   repayAmount: number | bigint;
   maturity: number | bigint;
   offerExpiry: number | bigint;
-  floorBps: number;
-  floorCliffSecs: number | bigint;
 };
 
 export function getPublishOfferInstructionDataEncoder(): FixedSizeEncoder<PublishOfferInstructionDataArgs> {
@@ -113,8 +107,6 @@ export function getPublishOfferInstructionDataEncoder(): FixedSizeEncoder<Publis
       ["repayAmount", getU64Encoder()],
       ["maturity", getI64Encoder()],
       ["offerExpiry", getI64Encoder()],
-      ["floorBps", getU16Encoder()],
-      ["floorCliffSecs", getU64Encoder()],
     ]),
     (value) => ({ ...value, discriminator: PUBLISH_OFFER_DISCRIMINATOR }),
   );
@@ -127,8 +119,6 @@ export function getPublishOfferInstructionDataDecoder(): FixedSizeDecoder<Publis
     ["repayAmount", getU64Decoder()],
     ["maturity", getI64Decoder()],
     ["offerExpiry", getI64Decoder()],
-    ["floorBps", getU16Decoder()],
-    ["floorCliffSecs", getU64Decoder()],
   ]);
 }
 
@@ -158,8 +148,6 @@ export type PublishOfferAsyncInput<
   repayAmount: PublishOfferInstructionDataArgs["repayAmount"];
   maturity: PublishOfferInstructionDataArgs["maturity"];
   offerExpiry: PublishOfferInstructionDataArgs["offerExpiry"];
-  floorBps: PublishOfferInstructionDataArgs["floorBps"];
-  floorCliffSecs: PublishOfferInstructionDataArgs["floorCliffSecs"];
 };
 
 export async function getPublishOfferInstructionAsync<
@@ -285,8 +273,6 @@ export type PublishOfferInput<
   repayAmount: PublishOfferInstructionDataArgs["repayAmount"];
   maturity: PublishOfferInstructionDataArgs["maturity"];
   offerExpiry: PublishOfferInstructionDataArgs["offerExpiry"];
-  floorBps: PublishOfferInstructionDataArgs["floorBps"];
-  floorCliffSecs: PublishOfferInstructionDataArgs["floorCliffSecs"];
 };
 
 export function getPublishOfferInstruction<

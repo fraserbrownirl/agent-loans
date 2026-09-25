@@ -95,8 +95,6 @@ pub struct EventOfferPublished {
     pub repay_amount: u64,
     pub maturity: i64,
     pub offer_expiry: i64,
-    pub floor_bps: u16,
-    pub floor_cliff_secs: u64,
 }
 
 #[event]
