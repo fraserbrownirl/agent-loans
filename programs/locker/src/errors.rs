@@ -128,95 +128,70 @@ mod tests {
     /// decode logs by code. Inserting a variant mid-enum renumbers every
     /// error after it: a silent API break (it happened in ae2240a). New
     /// variants go LAST and extend this table in the same commit.
-    /// Exhaustive by construction: a variant added without a pin fails to
-    /// compile here, in every feature tier.
-    fn pinned(e: &LockerError) -> u32 {
-        match e {
-            LockerError::MathOverflow => 6000,
-            LockerError::FrequencyIsZero => 6001,
-            LockerError::InvalidEscrowTokenAddress => 6002,
-            LockerError::InvalidUpdateRecipientMode => 6003,
-            LockerError::InvalidCancelMode => 6004,
-            LockerError::NotPermitToDoThisAction => 6005,
-            LockerError::InvalidRecipientTokenAccount => 6006,
-            LockerError::InvalidCreatorTokenAccount => 6007,
-            LockerError::InvalidEscrowMetadata => 6008,
-            LockerError::InvalidVestingStartTime => 6009,
-            LockerError::AlreadyCancelled => 6010,
-            LockerError::CancelledAtIsZero => 6011,
-            LockerError::IncorrectTokenProgramId => 6012,
-            LockerError::TransferFeeCalculationFailure => 6013,
-            LockerError::UnsupportedMint => 6014,
-            LockerError::InvalidRemainingAccountSlice => 6015,
-            LockerError::InsufficientRemainingAccounts => 6016,
-            LockerError::DuplicatedRemainingAccountTypes => 6017,
-            LockerError::NoTransferHookProgram => 6018,
-            LockerError::ClaimingIsNotFinished => 6019,
-            LockerError::InvalidMerkleProof => 6020,
-            LockerError::EscrowNotCancelled => 6021,
-            LockerError::AmountIsZero => 6022,
-            LockerError::InvalidParams => 6023,
-            LockerError::WrongLoanState => 6024,
-            LockerError::OfferExpired => 6025,
-            LockerError::NonceMismatch => 6026,
-            LockerError::MaturityAfterLockEnd => 6027,
-            LockerError::NotDelinquent => 6028,
-            LockerError::NotLender => 6029,
-            LockerError::InvalidOfferTerms => 6030,
-            LockerError::UnsupportedMintExtension => 6031,
-            LockerError::InvalidDestination => 6032,
-            LockerError::InsufficientLockedBalance => 6033,
-            LockerError::LoanNotEnabled => 6034,
-            LockerError::InvalidLoanMint => 6035,
-            LockerError::EscrowLoanTokenNotEmpty => 6036,
-            LockerError::MissingRecipientSignature => 6037,
-        }
+    ///
+    /// One list drives both the exhaustive match and the asserted set
+    /// (audit r5, S6 residual): a variant added without a pin fails to
+    /// compile (non-exhaustive match — red-probed with a mid-enum probe
+    /// variant, E0004), and a variant pinned in the match but missing
+    /// from the iterated set is impossible — both come from the same
+    /// macro list, in every feature tier.
+    macro_rules! pin_table {
+        ($($variant:ident => $code:expr),* $(,)?) => {
+            fn pinned(e: &LockerError) -> u32 {
+                match e {
+                    $(LockerError::$variant => $code,)*
+                }
+            }
+            fn all() -> Vec<LockerError> {
+                vec![$(LockerError::$variant),*]
+            }
+        };
+    }
+
+    pin_table! {
+        MathOverflow => 6000,
+        FrequencyIsZero => 6001,
+        InvalidEscrowTokenAddress => 6002,
+        InvalidUpdateRecipientMode => 6003,
+        InvalidCancelMode => 6004,
+        NotPermitToDoThisAction => 6005,
+        InvalidRecipientTokenAccount => 6006,
+        InvalidCreatorTokenAccount => 6007,
+        InvalidEscrowMetadata => 6008,
+        InvalidVestingStartTime => 6009,
+        AlreadyCancelled => 6010,
+        CancelledAtIsZero => 6011,
+        IncorrectTokenProgramId => 6012,
+        TransferFeeCalculationFailure => 6013,
+        UnsupportedMint => 6014,
+        InvalidRemainingAccountSlice => 6015,
+        InsufficientRemainingAccounts => 6016,
+        DuplicatedRemainingAccountTypes => 6017,
+        NoTransferHookProgram => 6018,
+        ClaimingIsNotFinished => 6019,
+        InvalidMerkleProof => 6020,
+        EscrowNotCancelled => 6021,
+        AmountIsZero => 6022,
+        InvalidParams => 6023,
+        WrongLoanState => 6024,
+        OfferExpired => 6025,
+        NonceMismatch => 6026,
+        MaturityAfterLockEnd => 6027,
+        NotDelinquent => 6028,
+        NotLender => 6029,
+        InvalidOfferTerms => 6030,
+        UnsupportedMintExtension => 6031,
+        InvalidDestination => 6032,
+        InsufficientLockedBalance => 6033,
+        LoanNotEnabled => 6034,
+        InvalidLoanMint => 6035,
+        EscrowLoanTokenNotEmpty => 6036,
+        MissingRecipientSignature => 6037,
     }
 
     #[test]
     fn error_codes_are_pinned() {
-        let all = [
-            LockerError::MathOverflow,
-            LockerError::FrequencyIsZero,
-            LockerError::InvalidEscrowTokenAddress,
-            LockerError::InvalidUpdateRecipientMode,
-            LockerError::InvalidCancelMode,
-            LockerError::NotPermitToDoThisAction,
-            LockerError::InvalidRecipientTokenAccount,
-            LockerError::InvalidCreatorTokenAccount,
-            LockerError::InvalidEscrowMetadata,
-            LockerError::InvalidVestingStartTime,
-            LockerError::AlreadyCancelled,
-            LockerError::CancelledAtIsZero,
-            LockerError::IncorrectTokenProgramId,
-            LockerError::TransferFeeCalculationFailure,
-            LockerError::UnsupportedMint,
-            LockerError::InvalidRemainingAccountSlice,
-            LockerError::InsufficientRemainingAccounts,
-            LockerError::DuplicatedRemainingAccountTypes,
-            LockerError::NoTransferHookProgram,
-            LockerError::ClaimingIsNotFinished,
-            LockerError::InvalidMerkleProof,
-            LockerError::EscrowNotCancelled,
-            LockerError::AmountIsZero,
-            LockerError::InvalidParams,
-            LockerError::WrongLoanState,
-            LockerError::OfferExpired,
-            LockerError::NonceMismatch,
-            LockerError::MaturityAfterLockEnd,
-            LockerError::NotDelinquent,
-            LockerError::NotLender,
-            LockerError::InvalidOfferTerms,
-            LockerError::UnsupportedMintExtension,
-            LockerError::InvalidDestination,
-            LockerError::InsufficientLockedBalance,
-            LockerError::LoanNotEnabled,
-            LockerError::InvalidLoanMint,
-            LockerError::EscrowLoanTokenNotEmpty,
-            LockerError::MissingRecipientSignature,
-        ];
-        assert_eq!(all.len(), 38, "a new variant extends the pin table");
-        for err in all {
+        for err in all() {
             let got: u32 = err.into();
             assert_eq!(got, pinned(&err), "{err:?} moved");
         }
