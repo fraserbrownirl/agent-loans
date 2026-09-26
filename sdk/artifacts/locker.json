@@ -4477,6 +4477,13 @@
           {
             "name": "repaid",
             "type": "u64"
+          },
+          {
+            "name": "offer_nonce",
+            "docs": [
+              "Cycle identity, as on EventSettled."
+            ],
+            "type": "u64"
           }
         ]
       }
@@ -4604,6 +4611,13 @@
           },
           {
             "name": "repaid",
+            "type": "u64"
+          },
+          {
+            "name": "offer_nonce",
+            "docs": [
+              "Cycle identity: a payment belongs to exactly one (escrow, nonce) loan."
+            ],
             "type": "u64"
           }
         ]

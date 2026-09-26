@@ -41,12 +41,16 @@ export type EventSettledEvent = {
   escrow: Address;
   amount: bigint;
   repaid: bigint;
+  /** Cycle identity: a payment belongs to exactly one (escrow, nonce) loan. */
+  offerNonce: bigint;
 };
 
 export type EventSettledEventArgs = {
   escrow: Address;
   amount: number | bigint;
   repaid: number | bigint;
+  /** Cycle identity: a payment belongs to exactly one (escrow, nonce) loan. */
+  offerNonce: number | bigint;
 };
 
 /** Gets the encoder for {@link EventSettledEventArgs} event data. */
@@ -56,6 +60,7 @@ export function getEventSettledEventEncoder(): FixedSizeEncoder<EventSettledEven
       ["escrow", getAddressEncoder()],
       ["amount", getU64Encoder()],
       ["repaid", getU64Encoder()],
+      ["offerNonce", getU64Encoder()],
     ]),
     [getConstantEncoder(EVENT_SETTLED_EVENT_DISCRIMINATOR)],
   );
@@ -68,6 +73,7 @@ export function getEventSettledEventDecoder(): FixedSizeDecoder<EventSettledEven
       ["escrow", getAddressDecoder()],
       ["amount", getU64Decoder()],
       ["repaid", getU64Decoder()],
+      ["offerNonce", getU64Decoder()],
     ]),
     [getConstantDecoder(EVENT_SETTLED_EVENT_DISCRIMINATOR)],
   );

@@ -42,6 +42,8 @@ export type EventDefaultedEvent = {
   lender: Address;
   seizedAmount: bigint;
   repaid: bigint;
+  /** Cycle identity, as on EventSettled. */
+  offerNonce: bigint;
 };
 
 export type EventDefaultedEventArgs = {
@@ -49,6 +51,8 @@ export type EventDefaultedEventArgs = {
   lender: Address;
   seizedAmount: number | bigint;
   repaid: number | bigint;
+  /** Cycle identity, as on EventSettled. */
+  offerNonce: number | bigint;
 };
 
 /** Gets the encoder for {@link EventDefaultedEventArgs} event data. */
@@ -59,6 +63,7 @@ export function getEventDefaultedEventEncoder(): FixedSizeEncoder<EventDefaulted
       ["lender", getAddressEncoder()],
       ["seizedAmount", getU64Encoder()],
       ["repaid", getU64Encoder()],
+      ["offerNonce", getU64Encoder()],
     ]),
     [getConstantEncoder(EVENT_DEFAULTED_EVENT_DISCRIMINATOR)],
   );
@@ -72,6 +77,7 @@ export function getEventDefaultedEventDecoder(): FixedSizeDecoder<EventDefaulted
       ["lender", getAddressDecoder()],
       ["seizedAmount", getU64Decoder()],
       ["repaid", getU64Decoder()],
+      ["offerNonce", getU64Decoder()],
     ]),
     [getConstantDecoder(EVENT_DEFAULTED_EVENT_DISCRIMINATOR)],
   );

@@ -117,6 +117,8 @@ pub struct EventSettled {
     pub escrow: Pubkey,
     pub amount: u64,
     pub repaid: u64,
+    /// Cycle identity: a payment belongs to exactly one (escrow, nonce) loan.
+    pub offer_nonce: u64,
 }
 
 #[event]
@@ -131,6 +133,8 @@ pub struct EventDefaulted {
     pub lender: Pubkey,
     pub seized_amount: u64,
     pub repaid: u64,
+    /// Cycle identity, as on EventSettled.
+    pub offer_nonce: u64,
 }
 
 #[event]

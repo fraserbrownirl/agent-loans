@@ -639,6 +639,22 @@ describe("loan", () => {
       .rpc();
   }
 
+  it("rejects a settle that moves nothing", async () => {
+    const lock = await openLockWith(mint, TOKEN_PROGRAM_ID, 21);
+    await fundAndConfirm(lock, mint, TOKEN_PROGRAM_ID, recipientToken);
+    await publishDefault(lock.escrow, {});
+    await fill(lock.escrow, 1);
+    // Active with an empty loan ATA: a settle moves zero and must fail —
+    // a permissionless no-op that emitted EventSettled{amount: 0} was an
+    // attacker-writable payment count downstream (audit r4 S2).
+    try {
+      await settle(lock.escrow);
+      assert.fail("expected AmountIsZero");
+    } catch (err) {
+      assert.include(String(err), "AmountIsZero");
+    }
+  });
+
   it("enforces the offer bounds fixed at open_lock", async () => {
     const tight: OfferBounds = {
       maxPrincipal: new BN(500_000),

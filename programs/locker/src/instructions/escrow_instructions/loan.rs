@@ -612,6 +612,11 @@ pub struct SettleCtx<'info> {
 
 pub fn handle_settle(ctx: Context<SettleCtx>) -> Result<()> {
     let settled = settle_read(&ctx.accounts.escrow, &ctx.accounts.escrow_loan_token)?;
+    // A no-op settle moves nothing and must not exist: the event is
+    // attacker-writable (settle is permissionless) and downstream metrics
+    // count one payment per EventSettled. Matches claim_default, which
+    // emits only when paid > 0.
+    require!(settled.paid > 0, LockerError::AmountIsZero);
     settle_pay(
         &ctx.accounts.escrow,
         &ctx.accounts.loan_token_program,
@@ -626,6 +631,7 @@ pub fn handle_settle(ctx: Context<SettleCtx>) -> Result<()> {
         escrow: ctx.accounts.escrow.key(),
         amount: settled.paid,
         repaid: settled.repaid,
+        offer_nonce: settled.offer_nonce,
     });
     if settled.fully_repaid {
         emit_cpi!(EventRepaid {
@@ -797,6 +803,7 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
     let base = escrow.base;
     let seized_total = escrow.seized_amount;
     let repaid = escrow.repaid;
+    let offer_nonce = escrow.offer_nonce;
     drop(escrow);
 
     if seizure > 0 {
@@ -829,6 +836,7 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
             escrow: ctx.accounts.escrow.key(),
             amount: settled.paid,
             repaid,
+            offer_nonce,
         });
     }
     emit_cpi!(EventDefaulted {
@@ -836,6 +844,7 @@ pub fn handle_claim_default(ctx: Context<ClaimDefaultCtx>) -> Result<()> {
         lender: ctx.accounts.lender.key(),
         seized_amount: seized_total,
         repaid,
+        offer_nonce,
     });
     Ok(())
 }
