@@ -101,6 +101,7 @@ test/server: ## Server unit tests (events cursor, decode guard, batch ceiling, l
 	cd server && npx tsx test/estimate.test.ts
 	cd server && npx tsx test/reader-fixtures.test.ts
 	cd server && npx tsx test/scheduler.test.ts
+	cd server && npx tsx test/rate-limit.test.ts
 	cd server && node test/src-coverage.mjs
 	cd server && node test/endpoint-coverage.mjs
 	cd server && npx eslint test/
