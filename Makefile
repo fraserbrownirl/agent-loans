@@ -20,8 +20,21 @@ RPC_localnet := http://localhost:8899
 RPC_devnet   := https://api.devnet.solana.com
 RPC_mainnet  := https://api.mainnet-beta.solana.com
 
+# Cluster → cargo feature for the loan-mint pin (programs/locker/src/util/
+# token2022.rs). Deploy paths name their feature set explicitly; never rely
+# on `default` — a feature-less build pins the devnet test mint, on mainnet
+# too, and would reject every canonical-USDC loan.
+FEATURE_localnet := localnet
+FEATURE_devnet   :=
+FEATURE_mainnet  := mainnet
+
 PROGRAM_KEYPAIR := keys/locker-keypair.json
 PROGRAM_ID  := $(PROGRAM_ID_$(CLUSTER))
+
+# Deploy wallet (payer, and upgrade authority until the multisig move).
+# Name it explicitly: anchor prefers Anchor.toml's provider.wallet over
+# ANCHOR_WALLET, so an env var alone silently deploys from the wrong key.
+WALLET ?= .keys/authority.json
 
 .DEFAULT_GOAL := help
 
@@ -41,8 +54,8 @@ build/mainnet: ## Build for Solana mainnet (loan mint pinned to canonical USDC)
 	anchor build -p locker -- --features mainnet
 	@cp target/idl/locker.json ./sdk/artifacts/
 
-build/verifiable: ## Build verifiable binary in Docker
-	solana-verify build --library-name locker --base-image $(DOCKER_IMAGE)
+build/verifiable: ## Build verifiable binary in Docker (feature-pinned per CLUSTER)
+	solana-verify build --library-name locker --base-image $(DOCKER_IMAGE) $(if $(FEATURE_$(CLUSTER)),-- --features $(FEATURE_$(CLUSTER)))
 
 # Test
 
@@ -127,7 +140,7 @@ ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mDeploy to MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif
 	$(MAKE) build/verifiable
-	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR)
+	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --provider.wallet $(WALLET) --program-keypair $(PROGRAM_KEYPAIR)
 
 upgrade: _check-cluster _check-program-keypair ## Upgrade program (CLUSTER=localnet|devnet|mainnet)
 ifeq ($(CLUSTER),mainnet)
@@ -136,7 +149,7 @@ endif
 	$(MAKE) build/verifiable
 	@# anchor 0.32's `upgrade` takes `--program-id`, not `-p`; `deploy` with
 	@# the program keypair IS an in-place upgrade when the program exists.
-	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR)
+	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --provider.wallet $(WALLET) --program-keypair $(PROGRAM_KEYPAIR)
 
 # Verify
 
@@ -150,6 +163,12 @@ verify: _check-cluster ## Verify on-chain program matches repo
 		--library-name locker \
 		--base-image $(DOCKER_IMAGE) \
 		$(REPO_URL)
+
+verify/local: _check-cluster ## Verify on-chain bytes match the local build (no public repo needed)
+	@local=$$(solana-verify get-executable-hash $(PROGRAM_SO)); \
+	 chain=$$(solana-verify --url $(RPC_$(CLUSTER)) get-program-hash $(PROGRAM_ID)); \
+	 echo "local:   $$local"; echo "onchain: $$chain"; \
+	 [ "$$local" = "$$chain" ] && echo "verify/local: match" || { echo "verify/local: MISMATCH"; exit 1; }
 
 # Utilities
 

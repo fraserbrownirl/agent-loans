@@ -8,7 +8,7 @@ Extended with one USDC loan per vesting lock: an agent locks vesting tokens, pos
 | Network | Address                                        |
 | ------- | ---------------------------------------------- |
 | Devnet  | `Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek` |
-| Mainnet | `Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek` (not yet deployed) |
+| Mainnet | `Fvm8Z25vd1Yauj6GB4jsrW7jJyUdNYGeDCWYqcuTtDek` (deployed 2026-09-26, slot 450694549) |
 
 ## Quick Start
 
@@ -51,7 +51,11 @@ make deploy CLUSTER=devnet
 
 ## Mainnet
 
-**Status: ready for operator deployment, with open findings you accept by
+**Status: deployed 2026-09-26** (slot 450694549; verifiable-build executable
+hash `1cc8d7e93e4ddd05909c8313eb6c7607038413e920b93ad2747b4e5d756d835f`,
+proven on-chain by `make verify/local`; upgrade authority is the deploy
+wallet `FMMktQmbEQwc8yZnnTWxahy1QY7YhGzRDJnztprJwvZY` pending the multisig
+move after mainnet testing)**, with open findings the operator accepted by
 deploying.** Six self-audit rounds are committed under `audits/2026-09-2*`.
 The latest (`audits/2026-09-26-claude-fabel-r6/report.md`) verifies every
 prior remediation as load-bearing and leaves three findings **open**:
@@ -71,9 +75,9 @@ oversight. Size early loans accordingly.
 ### Deploy
 
 The program id is the same on every cluster; the build's cargo feature pins
-the loan currency (canonical USDC on mainnet). Cost: the 803 KB program
-data account needs ~5.6 SOL of rent-exempt balance — fund the deploy wallet
-with ~6 SOL.
+the loan currency (canonical USDC on mainnet). Cost (measured at the
+2026-09-26 deploy): 4.08 SOL rent-exempt for the 803,400-byte program data
+account, plus the compressed IDL account and fees — ~4.2 SOL total.
 
 ```bash
 make deploy CLUSTER=mainnet    # verifiable build in Docker, then anchor deploy (asks to confirm)
