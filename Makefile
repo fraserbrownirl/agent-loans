@@ -59,7 +59,7 @@ TEST_VALIDATOR := solana-test-validator --reset --quiet \
 	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so
 TEST_VALIDATOR_PID := /tmp/locker-test-validator.pid
 
-test: build/localnet ## Run all tests (anchor suite + freshness + server units)
+test: build/localnet ## Run all tests (anchor suite + service e2e + freshness + server units)
 	@if [ -f $(TEST_VALIDATOR_PID) ]; then kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); sleep 1; fi
 	@$(TEST_VALIDATOR) > /tmp/locker-test-validator.log 2>&1 & echo $$! > $(TEST_VALIDATOR_PID); \
 	 for i in $$(seq 1 30); do \
@@ -69,6 +69,7 @@ test: build/localnet ## Run all tests (anchor suite + freshness + server units)
 	 ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 ANCHOR_WALLET=.keys/authority.json \
 	 NO_DNA=1 npm run test:ts; \
 	 status=$$?; \
+	 if [ $$status -eq 0 ]; then cd server && npx tsx test/e2e.ts || status=$$?; cd ..; fi; \
 	 kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); \
 	 if [ $$status -eq 0 ]; then $(MAKE) test/freshness || status=$$?; fi; \
 	 if [ $$status -eq 0 ]; then $(MAKE) test/server || status=$$?; fi; \
@@ -85,6 +86,10 @@ test/server: ## Server unit tests (events cursor, decode guard, batch ceiling, l
 	cd server && npx tsx test/batch.test.ts
 	cd server && npx tsx test/loans.test.ts
 	cd server && npx tsx test/estimate.test.ts
+	cd server && npx tsx test/reader-fixtures.test.ts
+	cd server && npx tsx test/scheduler.test.ts
+	cd server && node test/src-coverage.mjs
+	cd server && node test/endpoint-coverage.mjs
 	cd server && npx eslint test/
 
 # The committed SDK artifacts must match a fresh regeneration, so a stale
@@ -129,7 +134,9 @@ ifeq ($(CLUSTER),mainnet)
 	@printf "\033[31mUpgrade on MAINNET? [y/N] \033[0m" && read ans && [ $${ans:-N} = y ]
 endif
 	$(MAKE) build/verifiable
-	anchor upgrade -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR) $(PROGRAM_SO)
+	@# anchor 0.32's `upgrade` takes `--program-id`, not `-p`; `deploy` with
+	@# the program keypair IS an in-place upgrade when the program exists.
+	anchor deploy -p locker --provider.cluster $(RPC_$(CLUSTER)) --program-keypair $(PROGRAM_KEYPAIR)
 
 # Verify
 
