@@ -9,17 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-### Changed
-
-### Deprecated
-
-### Removed
-
-### Fixed
+- One USDC loan per vesting lock on the locker program: `publish_offer`,
+  `fill`, `settle`, `claim_default`, `close`.
+- `server/`: indexer, x402-style API, crank, and the collateral estimator
+  (`ENGINE_VERSION estimate-0.3.0`) with bounded cache and per-minute
+  computation budget.
+- `web/`: lender board and borrower planner (in-flight workstream,
+  uncommitted in the working tree).
 
 ### Security
 
-### Breaking Changes
+- Six self-audit rounds committed under `audits/2026-09-2*`. The latest
+  (r6) verifies all prior remediations and leaves U1 (High), U2 (Medium),
+  U3 (Low) open — see `audits/2026-09-26-claude-fabel-r6/report.md` and
+  README → Mainnet before deploying. The loan instructions have no external
+  audit.
 
 ## Program [0.5.0]
 

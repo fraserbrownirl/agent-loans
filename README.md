@@ -51,44 +51,82 @@ make deploy CLUSTER=devnet
 
 ## Mainnet
 
+**Status: ready for operator deployment, with open findings you accept by
+deploying.** Six self-audit rounds are committed under `audits/2026-09-2*`.
+The latest (`audits/2026-09-26-claude-fabel-r6/report.md`) verifies every
+prior remediation as load-bearing and leaves three findings **open**:
+
+| ID | Severity | What the operator is accepting |
+|----|----------|-------------------------------|
+| U1 | High | An unauthenticated `/estimate` burst can crash the whole service (indexer + crank + API exit together) when the upstream RPC rate-limits. Mitigate operationally: paid RPC provider + a supervisor that restarts on exit (`systemd Restart=always`, pm2). The crank catches up on restart. |
+| U2 | Medium | A failed `initializeMint2` sent with `skipPreflight` can pre-date a mint's observed age, lifting the young-token haircut for a premeditated borrower. The estimate is advisory — it labels, it never blocks — so this misprices guidance, it does not move funds. |
+| U3 | Low | More than 32 matching PumpSwap pools can evict the deepest honest pool from venue selection. Disclosed in the estimate evidence (`matchCount` vs `poolCount`); the `venue-permissionless` flag already treats pool reserves as counterparty-writable. |
+
+The loan paths (`publish_offer`, `fill`, `settle`, `claim_default`, `close`)
+are covered by this repo's own gates — 68-test e2e over a local validator,
+three-tier unit tests, six self-audit rounds — but have **no external
+audit**. That prototype-vs-audit decision is the operator's, not an
+oversight. Size early loans accordingly.
+
+### Deploy
+
 The program id is the same on every cluster; the build's cargo feature pins
-the loan currency (canonical USDC on mainnet). Deploy and upgrade both go
-through the confirm-gated Makefile targets:
+the loan currency (canonical USDC on mainnet). Cost: the 803 KB program
+data account needs ~5.6 SOL of rent-exempt balance — fund the deploy wallet
+with ~6 SOL.
 
 ```bash
-make deploy CLUSTER=mainnet    # verifiable build, then anchor deploy (asks to confirm)
-make upgrade CLUSTER=mainnet   # same, for later upgrades
+make deploy CLUSTER=mainnet    # verifiable build in Docker, then anchor deploy (asks to confirm)
 make verify CLUSTER=mainnet    # prove the on-chain build matches this repo
+make upgrade CLUSTER=mainnet   # same path, for later upgrades
 ```
 
-Service (`server/`) on mainnet:
+`make test` leaves a **localnet** binary in `target/deploy` — the deploy
+targets rebuild with the correct feature pin; never deploy straight from
+`target/deploy`. After deploying, update the Program ID table above.
+
+### Service (`server/`)
 
 ```bash
 cd server
-RPC_URL=<a real RPC provider — the public endpoint rate-limits the indexer> \
+RPC_URL=<paid provider — the public endpoint rate-limits the indexer, and under
+         estimate load crashes the service (U1)> \
 CLUSTER=mainnet \
 SERVICE_KEYPAIR=/path/to/service-wallet.json \
 PORT=3402 \
 npx tsx src/index.ts
 ```
 
+- Run under a supervisor that restarts on exit — U1 is open (see above).
+  A laptop shell is not a host; this needs an always-on machine.
 - The service wallet pays rent and fees for `/lock`, the crank's settles and
-  claims. Fund it and watch the balance; the crank backs off per-escrow on
-  repeated failure, so a drained wallet degrades gracefully but stops
-  settling.
+  claims. ~1 SOL is a comfortable prototype float; watch the balance — the
+  crank backs off per-escrow on repeated failure, so a drained wallet
+  degrades gracefully but stops settling.
 - `STORE_PATH`/`EVENTS_PATH` are per-cluster state. Never reuse a devnet
   file on mainnet: the event backfill cursor is cluster-relative (foreign
   cursors are detected and reset, but a fresh pair of files is the clean
   start).
 - `LOAN_MINT` defaults correctly per build pin; do not override it against
   a mismatched binary.
+- Estimate load is bounded by `ESTIMATE_CACHE_MAX_ENTRIES` (256) and
+  `ESTIMATE_COMPUTE_PER_MIN` (60) in `server/src/config.ts`.
 
-**Risk call.** The audits below cover the upstream vesting code before the
-loan instructions were added. The loan paths (`publish_offer`, `fill`,
-`settle`, `claim_default`, `close`) are covered by this repo's own gates —
-68-test e2e over a local validator, three-tier unit tests, and four
-self-audits (`audits/2026-09-2*`) — but have no external audit. That is a
-deliberate prototype-vs-audit decision for the operator, not an oversight.
+### Board (`web/`)
+
+The page pins program id and cluster at build time and refuses fills against
+a mismatched service:
+
+```bash
+cd web
+VITE_CLUSTER=mainnet \
+VITE_RPC_URL=<same paid provider> \
+VITE_GENESIS_HASH=5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d \
+npm run build
+```
+
+The working `web/` tree carries an in-flight UI workstream (uncommitted) —
+read `AGENTS.md` before touching or deploying it.
 
 ## Audits
 
@@ -98,6 +136,22 @@ The PDFs below cover the upstream codebases this fork derives from (Jupiter Lock
 - **Adevar** (2026-02-09): [`audits/Adevar_fogo_lock_after_fix_review_report.pdf`](./audits/Adevar_fogo_lock_after_fix_review_report.pdf)
 - **OtterSec** (2024-08-15): [`audits/OtterSec_2024_08_15.pdf`](./audits/OtterSec_2024_08_15.pdf)
 - **Sec3** (2024-08-05): [`audits/Sec3_2024_08_05.pdf`](./audits/Sec3_2024_08_05.pdf)
+
+The loan instructions added by this fork are covered by six committed
+self-audit rounds (`audits/2026-09-2*/report.md`), latest first:
+[r6](audits/2026-09-26-claude-fabel-r6/report.md) (three findings open),
+[r5](audits/2026-09-26-claude-fabel-r5/report.md),
+[r4](audits/2026-09-26-claude-fabel-r4/report.md),
+[r3](audits/2026-09-25-claude-fabel-r3/report.md),
+[r2](audits/2026-09-25-claude-fabel/report.md),
+[r1](audits/2026-09-25-kimi.md).
+
+## Contact
+
+- X: [@frsr_com](https://x.com/frsr_com)
+- Security reports: DM [@frsr_com](https://x.com/frsr_com). Please do not
+  open public issues for unpatched vulnerabilities — U1/U2/U3 in the r6
+  report are already known and documented above.
 
 ## License
 
