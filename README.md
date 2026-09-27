@@ -62,7 +62,7 @@ prior remediation as load-bearing and leaves three findings **open**:
 
 | ID | Severity | What the operator is accepting |
 |----|----------|-------------------------------|
-| U1 | High | An unauthenticated `/estimate` burst can crash the whole service (indexer + crank + API exit together) when the upstream RPC rate-limits. Mitigate operationally: paid RPC provider + a supervisor that restarts on exit (`systemd Restart=always`, pm2). The crank catches up on restart. |
+| U1 | High | Any uncaught upstream RPC/network error exits the whole service (indexer + crank + API share one process). Observed twice on devnet: an unauthenticated `/estimate` burst tripping RPC 429s, and an `ECONNRESET` during ordinary background operation with no external load. A supervisor that restarts on exit (`systemd Restart=always`, pm2) is **mandatory**, alongside a paid RPC provider. The crank catches up on restart. |
 | U2 | Medium | A failed `initializeMint2` sent with `skipPreflight` can pre-date a mint's observed age, lifting the young-token haircut for a premeditated borrower. The estimate is advisory — it labels, it never blocks — so this misprices guidance, it does not move funds. |
 | U3 | Low | More than 32 matching PumpSwap pools can evict the deepest honest pool from venue selection. Disclosed in the estimate evidence (`matchCount` vs `poolCount`); the `venue-permissionless` flag already treats pool reserves as counterparty-writable. |
 
