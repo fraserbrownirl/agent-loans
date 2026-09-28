@@ -11,9 +11,8 @@ PROGRAM_SO := target/deploy/locker.so
 SOLANA_VERSION := 2.1.21
 DOCKER_IMAGE := solanafoundation/solana-verifiable-build:$(SOLANA_VERSION)
 
-# TODO: set once this fork is published; solana-verify verify-from-repo needs
-# a public remote.
-REPO_URL := https://github.com/REPLACE-WHEN-PUBLISHED/agent_loans
+# Public mirror (contracts only) — solana-verify verify-from-repo reads this.
+REPO_URL := https://github.com/fraserbrownirl/agent-loans
 
 CLUSTER ?= devnet
 RPC_localnet := http://localhost:8899
