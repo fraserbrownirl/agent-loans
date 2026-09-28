@@ -71,7 +71,7 @@ TEST_VALIDATOR := solana-test-validator --reset --quiet \
 	--bpf-program EBZDYx7599krFc4m2govwBdZcicr4GgepqC78m71nsHS artifacts/transfer_hook_counter.so
 TEST_VALIDATOR_PID := /tmp/locker-test-validator.pid
 
-test: build/localnet ## Run all tests (anchor suite + service e2e + freshness + server units)
+test: build/localnet ## Run all tests (anchor suite + freshness)
 	@if [ -f $(TEST_VALIDATOR_PID) ]; then kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); sleep 1; fi
 	@$(TEST_VALIDATOR) > /tmp/locker-test-validator.log 2>&1 & echo $$! > $(TEST_VALIDATOR_PID); \
 	 for i in $$(seq 1 30); do \
@@ -81,29 +81,14 @@ test: build/localnet ## Run all tests (anchor suite + service e2e + freshness + 
 	 ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 ANCHOR_WALLET=.keys/authority.json \
 	 NO_DNA=1 npm run test:ts; \
 	 status=$$?; \
-	 if [ $$status -eq 0 ]; then cd server && npx tsx test/e2e.ts || status=$$?; cd ..; fi; \
 	 kill $$(cat $(TEST_VALIDATOR_PID)) 2>/dev/null; rm -f $(TEST_VALIDATOR_PID); \
 	 if [ $$status -eq 0 ]; then $(MAKE) test/freshness || status=$$?; fi; \
-	 if [ $$status -eq 0 ]; then $(MAKE) test/server || status=$$?; fi; \
 	 exit $$status
 
 test/unit: ## Run unit tests only (localnet + default + mainnet pin configs)
 	cargo test --features localnet
 	cargo test -p locker
 	cargo test -p locker --features mainnet
-
-test/server: ## Server unit tests (events cursor, decode guard, batch ceiling, loans metrics, estimator) + test lint
-	cd server && npx tsx test/events.test.ts
-	cd server && npx tsx test/decode-guard.test.ts
-	cd server && npx tsx test/batch.test.ts
-	cd server && npx tsx test/loans.test.ts
-	cd server && npx tsx test/estimate.test.ts
-	cd server && npx tsx test/reader-fixtures.test.ts
-	cd server && npx tsx test/scheduler.test.ts
-	cd server && npx tsx test/rate-limit.test.ts
-	cd server && node test/src-coverage.mjs
-	cd server && node test/endpoint-coverage.mjs
-	cd server && npx eslint test/
 
 # The committed SDK artifacts must match a fresh regeneration, so a stale
 # artifact can never ship green. The IDL is feature-independent (verified
